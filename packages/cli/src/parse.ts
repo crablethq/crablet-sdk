@@ -83,9 +83,10 @@ export const WORKSPACE_DIR = "/workspace"
 const HOME_DIR = "/root"
 
 export type Location =
-  | { sandboxId: null; path: string }
+  | { sandbox: null; path: string }
   | {
-      sandboxId: string
+      /** Its name or ID, as it was typed. */
+      sandbox: string
       path: string
       /** It was written as a folder, such as `out/`. */
       isFolder: boolean
@@ -93,17 +94,25 @@ export type Location =
       isContents: boolean
     }
 
-/** `sbx_…:path` is in a sandbox; anything else is here. */
-export function parseLocation(text: string): Location {
-  const match = /^(sbx_[A-Za-z0-9]+):(.*)$/s.exec(text)
-  if (!match) return { sandboxId: null, path: text }
-  const [, sandboxId = "", typed = ""] = match
+/**
+ * `sandbox:path` is in a sandbox; anything else is here. As with scp, a file
+ * here with a colon in its name needs a slash before it, such as `./a:b`.
+ */
+export function parseLocation(
+  text: string,
+  platform: string = process.platform
+): Location {
+  const match = /^([^:/\\]+):(.*)$/s.exec(text)
+  // C:\folder is a drive.
+  if (!match || (platform === "win32" && match[1]?.length === 1))
+    return { sandbox: null, path: text }
+  const [, sandbox = "", typed = ""] = match
   const resolved = path.posix.resolve(
     WORKSPACE_DIR,
     typed.replace(/^~(?=\/|$)/, HOME_DIR)
   )
   return {
-    sandboxId,
+    sandbox,
     path: resolved,
     isFolder: /(^|\/)\.{0,2}$/.test(typed) || typed === "~",
     isContents: isContents(typed),

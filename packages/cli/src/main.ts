@@ -4,6 +4,7 @@ import { Command, CommanderError } from "commander"
 
 import { addAccountCommands } from "./commands/account.ts"
 import { addFileCommands } from "./commands/files.ts"
+import { addHelpCommands } from "./commands/help.ts"
 import { addPreviewCommands } from "./commands/previews.ts"
 import { addRunCommands, sandboxFirst } from "./commands/run.ts"
 import { addSandboxCommands } from "./commands/sandboxes.ts"
@@ -25,9 +26,11 @@ const HINTS: Record<string, string> = {
 
 const program = new Command("crablet")
   .description("Linux sandboxes in the cloud, for you and your agents.")
+  .usage("<command> [options]")
   .version(VERSION, "-v, --version")
   .enablePositionalOptions()
   .showSuggestionAfterError()
+  // help.ts has one.
   .helpCommand(false)
   // Without each command's options, the list has room for what they do.
   .configureHelp({
@@ -38,16 +41,21 @@ const program = new Command("crablet")
   .addHelpText(
     "after",
     `
-Examples:
+Start here:
+  crablet login
   crablet run -- python3 -c "print(6 * 7)"
   crablet run --upload . "npm ci && npm test"
 
-  id=$(crablet create)
-  crablet exec $id -- git clone https://github.com/you/project
-  crablet shell $id
-  crablet delete $id
+Keep a sandbox around:
+  crablet create --name web
+  crablet exec web -- git clone https://github.com/you/project
+  crablet shell web
+  crablet delete web
 
-Set CRABLET_API_KEY, or run crablet login. Docs: https://docs.crablet.dev`
+A sandbox goes by its name, its ID or how the ID starts, such as sbx_7f3a.
+
+For a command's options and examples: crablet help <command>
+In CI, set CRABLET_API_KEY instead of signing in. Docs: https://docs.crablet.dev`
   )
 addRunCommands(program)
 addShellCommand(program)
@@ -57,6 +65,7 @@ addFileCommands(program)
 addPreviewCommands(program)
 addAccountCommands(program)
 addUpdateCommand(program)
+addHelpCommands(program)
 
 process.stdout.on("error", (error: NodeJS.ErrnoException) => {
   if (error.code !== "EPIPE") throw error

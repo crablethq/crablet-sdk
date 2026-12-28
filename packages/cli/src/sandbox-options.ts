@@ -61,7 +61,7 @@ export function addSandboxOptions(command: Command): Command {
         "2, 4 or 8 vCPU with 4, 8 or 16 GiB (default: small)"
       ).choices(["small", "medium", "large"])
     )
-    .option("--name <name>", "a name to tell it apart by")
+    .option("--name <name>", "a name, to use instead of its ID")
     .option("--snapshot <id>", "start from this snapshot's files")
     .option(
       "--allow-host <host>",

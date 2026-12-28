@@ -49,30 +49,32 @@ One argument is a line of shell. Several are a program and its arguments, passed
 ## Keep a sandbox around
 
 ```bash
-id=$(crablet create --size medium)
+crablet create --name web --size medium
 
-crablet cp . $id:/workspace --gitignore
-crablet exec $id "npm ci && npm test"
-crablet cp $id:coverage ./coverage
-crablet shell $id
+crablet cp . web:/workspace --gitignore
+crablet exec web "npm ci && npm test"
+crablet cp web:coverage ./coverage
+crablet shell web
 
-crablet delete $id
+crablet delete web
 ```
+
+A sandbox goes by its name, its ID or how the ID starts, such as `sbx_7f3a`. If two live sandboxes fit, the command stops and lists their IDs. In a script, use the whole ID, which `create` prints: names don't have to be unique, and a sandbox that stopped only goes by its whole ID.
 
 After 10 minutes without use, the sandbox pauses: its files are kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it. Running commands and an open shell count as use. Change the 10 minutes with `--idle-timeout`, or have it deleted at a set time with `--timeout`.
 
 `shell` opens an interactive shell. It keeps running when you leave with Ctrl-], and `exit` ends it.
 
-`cp` works like `cp -r`: a source goes into a folder that exists, and `folder/.` means what is in the folder. `-` is stdin or stdout.
+`cp` works like `cp -r`: a source goes into a folder that exists, and `folder/.` means what is in the folder. `-` is stdin or stdout. A file on your computer with a colon in its name needs a slash before it, such as `./a:b`.
 
 ## Look around in the files
 
 ```bash
-crablet file list $id              # /workspace, or $id:/etc for another folder
-crablet file cat $id:app.py
-crablet file mkdir $id:docs
-crablet file move $id:draft.md docs/guide.md
-crablet file delete -r $id:node_modules
+crablet file list web              # /workspace, or web:/etc for another folder
+crablet file cat web:app.py
+crablet file mkdir web:docs
+crablet file move web:draft.md docs/guide.md
+crablet file delete -r web:node_modules
 ```
 
 `ls`, `mv` and `rm` work here too. They are behind `file` because `crablet ls` and `crablet rm` are about whole sandboxes.
@@ -80,8 +82,8 @@ crablet file delete -r $id:node_modules
 ## See what it is doing
 
 ```bash
-crablet top $id         # CPU, memory, disk, open ports and processes
-crablet kill $id 1234   # stop a process by its PID
+crablet top web         # CPU, memory, disk, open ports and processes
+crablet kill web 1234   # stop a process by its PID
 ```
 
 `top` doesn't count as use, so the sandbox still pauses when idle.
@@ -89,10 +91,10 @@ crablet kill $id 1234   # stop a process by its PID
 ## Start a server and open it
 
 ```bash
-crablet exec $id --detach -- npx vite --host --port 3000   # prints the command's ID
-crablet preview open $id 3000                              # prints the URL
-crablet logs -f $id exec_1b2c3d4e5f60718293a4b5c6
-crablet kill $id exec_1b2c3d4e5f60718293a4b5c6
+crablet exec web --detach -- npx vite --host --port 3000   # prints the command's ID
+crablet preview open web 3000                              # prints the URL
+crablet logs -f web exec_1b2c3d4e5f60718293a4b5c6
+crablet kill web exec_1b2c3d4e5f60718293a4b5c6
 ```
 
 Members of your workspace can open the URL, signed in. With `--access link`, anyone who has it can.
@@ -100,10 +102,10 @@ Members of your workspace can open the URL, signed in. With `--access link`, any
 ## Save the files for later
 
 ```bash
-snapshot=$(crablet snapshot create $id --name "dependencies installed")
+snapshot=$(crablet snapshot create web --name "dependencies installed")
 crablet run --snapshot $snapshot npm test   # as often as you like
 
-crablet pause $id                           # stop now, go on with the next command
+crablet pause web                           # stop now, go on with the next command
 ```
 
 ## Use a token without handing it over
@@ -123,7 +125,7 @@ crablet create --secret api.example.com:X-Api-Key=EXAMPLE_KEY --allow-host "*.np
 - **Stopping.** Ctrl-C or SIGINT goes to the command, so it can clean up. A second one forces it. SIGTERM deletes `run`'s sandbox at once.
 - **Nothing asks a question** except `crablet login`, which waits up to 10 minutes for you to approve it. `crablet login --api-key` reads the key from stdin when that isn't a terminal.
 
-`crablet <command> --help` lists every option.
+`crablet help` lists the commands, and `crablet help <command>` shows how to use one, with every option.
 
 | Variable          | What                                                    |
 | ----------------- | ------------------------------------------------------- |

@@ -9,6 +9,7 @@ import type { Command } from "commander"
 
 import { client } from "../client.ts"
 import { CliError } from "../errors.ts"
+import { finder, findSandbox } from "../find.ts"
 import {
   bytes,
   fromNow,
@@ -29,22 +30,26 @@ import {
   uploadFolder,
 } from "../transfer.ts"
 
-type Here = Extract<Location, { sandboxId: null }>
+/** The hint for a path that isn't in a sandbox and should be. */
+const IN_A_SANDBOX =
+  "Write a path in a sandbox like web:app.py or sbx_7f3a:/workspace/app.py"
+
+type Here = Extract<Location, { sandbox: null }>
 type There = Exclude<Location, Here>
 
 async function cp(from: string, to: string, options: { gitignore?: boolean }) {
   const source = parseLocation(from)
   const target = parseLocation(to)
-  if (source.sandboxId === null && target.sandboxId !== null)
+  if (source.sandbox === null && target.sandbox !== null)
     await upload(source.path, target, options)
-  else if (source.sandboxId !== null && target.sandboxId === null)
+  else if (source.sandbox !== null && target.sandbox === null)
     await download(source, target.path, options)
+  else if (source.sandbox === null)
+    throw new CliError("One of the two has to be in a sandbox", IN_A_SANDBOX)
   else
     throw new CliError(
-      source.sandboxId === null
-        ? "One of the two has to be in a sandbox"
-        : "One of the two has to be here, not in a sandbox",
-      "Write a path in a sandbox like sbx_7f3a9c2e41b85d06a1f4e93b:/workspace/app.py"
+      "One of the two has to be here, not in a sandbox",
+      "Write a file here that has a : in its name like ./a:b"
     )
 }
 
@@ -53,7 +58,7 @@ async function upload(
   target: There,
   { gitignore }: { gitignore?: boolean }
 ) {
-  const sandbox = (await client()).sandbox(target.sandboxId)
+  const sandbox = await findSandbox(target.sandbox)
   if (source === "-") {
     if (target.isFolder) throw new CliError("Name the file to write stdin to")
     return uploadChunks(sandbox, process.stdin, target.path)
@@ -84,7 +89,7 @@ async function download(
   { gitignore }: { gitignore?: boolean }
 ) {
   if (gitignore) throw new CliError("--gitignore only works for uploads")
-  const sandbox = (await client()).sandbox(source.sandboxId)
+  const sandbox = await findSandbox(source.sandbox)
   if (target === "-") return downloadFile(sandbox, source.path, process.stdout)
 
   const kind = await kindOf(sandbox, source.path)
@@ -110,20 +115,15 @@ interface Json {
 /** A path that has to be in a sandbox, for the commands that work there. */
 function there(text: string): There {
   const location = parseLocation(text)
-  if (location.sandboxId === null)
-    throw new CliError(
-      `"${text}" doesn't say which sandbox`,
-      "Write a path in a sandbox like sbx_7f3a9c2e41b85d06a1f4e93b:/workspace/app.py"
-    )
+  if (location.sandbox === null)
+    throw new CliError(`"${text}" doesn't say which sandbox`, IN_A_SANDBOX)
   return location
 }
 
 async function list(target: string, { json }: Json) {
   // Without a path, it is what is in /workspace.
-  const { sandboxId, path } = there(
-    target.includes(":") ? target : `${target}:`
-  )
-  const { files } = (await client()).sandbox(sandboxId)
+  const { sandbox, path } = there(target.includes(":") ? target : `${target}:`)
+  const { files } = await findSandbox(sandbox)
   const listing = await files.list(path).catch(async (error) => {
     if (!(error instanceof ApiError) || error.code !== "invalid_request")
       throw error
@@ -153,13 +153,13 @@ const filesTable = (files: FileInfo[]) =>
   )
 
 async function cat(target: string) {
-  const { sandboxId, path } = there(target)
-  await downloadFile((await client()).sandbox(sandboxId), path, process.stdout)
+  const { sandbox, path } = there(target)
+  await downloadFile(await findSandbox(sandbox), path, process.stdout)
 }
 
 async function mkdir(target: string) {
-  const { sandboxId, path } = there(target)
-  await (await client()).sandbox(sandboxId).files.mkdir(path)
+  const { sandbox, path } = there(target)
+  await (await findSandbox(sandbox)).files.mkdir(path)
   note(`Created ${path}`)
 }
 
@@ -170,17 +170,19 @@ async function move(
 ) {
   const source = there(from)
   // The sandbox doesn't have to be said twice.
-  const target = there(to.startsWith("sbx_") ? to : `${source.sandboxId}:${to}`)
-  if (target.sandboxId !== source.sandboxId)
+  const said = parseLocation(to)
+  const target = said.sandbox === null ? there(`${source.sandbox}:${to}`) : said
+  const find = finder(await client())
+  const sandbox = await find(source.sandbox)
+  if ((await find(target.sandbox)).id !== sandbox.id)
     throw new CliError(
       "Both have to be in the same sandbox",
       "Between sandboxes, copy it here first with crablet cp."
     )
-  const { files } = (await client()).sandbox(source.sandboxId)
   const goal = target.isFolder
     ? path.posix.join(target.path, path.posix.basename(source.path))
     : target.path
-  await files.move(source.path, goal, { overwrite })
+  await sandbox.files.move(source.path, goal, { overwrite })
   note(`Moved to ${goal}`)
 }
 
@@ -190,9 +192,12 @@ async function remove(
 ) {
   // All of them are checked before the first is deleted.
   const locations = targets.map(there)
-  const crablet = await client()
-  for (const { sandboxId, path } of locations) {
-    await crablet.sandbox(sandboxId).files.delete(path, { recursive })
+  const find = finder(await client())
+  const sandboxes = await Promise.all(
+    locations.map(({ sandbox }) => find(sandbox))
+  )
+  for (const [i, { path }] of locations.entries()) {
+    await sandboxes[i]!.files.delete(path, { recursive })
     note(`Deleted ${path}`)
   }
 }
@@ -203,7 +208,7 @@ export function addFileCommands(program: Command) {
     .command("cp")
     .summary("Copy files and folders to or from a sandbox")
     .description(
-      "Copy a file or a folder to a sandbox, or from one.\n\nA path in a sandbox is <sandbox>:<path>, and starts at /workspace unless it begins with / or ~. As with cp -r, a source goes into a folder that exists, and folder/. means what is in the folder. - is stdin or stdout."
+      "Copy a file or a folder to a sandbox, or from one.\n\nA path in a sandbox is <sandbox>:<path>, with its name or ID. It starts at /workspace unless it begins with / or ~. As with cp -r, a source goes into a folder that exists, and folder/. means what is in the folder. - is stdin or stdout."
     )
     .argument("<from>", "what to copy")
     .argument("<to>", "where to")
@@ -212,9 +217,9 @@ export function addFileCommands(program: Command) {
       "after",
       `
 Examples:
-  crablet cp app.py sbx_7f3a:
-  crablet cp . sbx_7f3a:/workspace --gitignore
-  crablet cp sbx_7f3a:dist ./dist
+  crablet cp app.py web:
+  crablet cp . web:/workspace --gitignore
+  crablet cp web:dist ./dist
   crablet cp sbx_7f3a:/tmp/out.json - | jq .`
     )
     .action(cp)
@@ -223,7 +228,7 @@ Examples:
     .command("file")
     .summary("See and change the files in a sandbox")
     .description(
-      "See and change the files in a sandbox, anywhere on its disk.\n\nA path in a sandbox is <sandbox>:<path>, and starts at /workspace unless it begins with / or ~. To bring files in or out, use crablet cp."
+      "See and change the files in a sandbox, anywhere on its disk.\n\nA path in a sandbox is <sandbox>:<path>, with its name or ID. It starts at /workspace unless it begins with / or ~. To bring files in or out, use crablet cp."
     )
     .addHelpText(
       "after",

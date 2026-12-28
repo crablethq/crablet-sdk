@@ -3,9 +3,10 @@
 import { ConnectionError, type SandboxRef, type Terminal } from "@crablethq/sdk"
 import type { Command } from "commander"
 
-import { client } from "../client.ts"
 import { CliError } from "../errors.ts"
+import { findSandbox, SANDBOX } from "../find.ts"
 import { warn, write } from "../output.ts"
+import { quote } from "../parse.ts"
 
 /** Ctrl-], as in telnet: shells and editors rarely use it. */
 const LEAVE = 0x1d
@@ -28,9 +29,9 @@ async function shell(id: string) {
   if (!stdin.isTTY || !stdout.isTTY)
     throw new CliError(
       "shell needs a terminal",
-      `To run a command: crablet exec ${id} -- <command>`
+      `To run a command: crablet exec ${quote(id)} -- <command>`
     )
-  const sandbox = (await client()).sandbox(id)
+  const sandbox = await findSandbox(id)
   let terminal: Terminal | undefined = await sandbox.openTerminal(size())
   warn("Connected. exit ends the shell; Ctrl-] leaves it running.")
 
@@ -54,7 +55,7 @@ async function shell(id: string) {
       for await (const chunk of terminal.output) await write(stdout, chunk)
       const { reason } = await terminal.closed
       if (reason === "closed") {
-        ending = `Left the shell running. Come back with: crablet shell ${id}`
+        ending = `Left the shell running. Come back with: crablet shell ${sandbox.id}`
         break
       }
       if (reason === "exited") {
@@ -64,7 +65,7 @@ async function shell(id: string) {
       if (reason === "sandbox_stopped") {
         const { status } = await sandbox.get()
         ending = /^paus/.test(status)
-          ? `The sandbox paused. To go on: crablet shell ${id}`
+          ? `The sandbox paused. To go on: crablet shell ${sandbox.id}`
           : "The sandbox stopped."
         break
       }
@@ -115,6 +116,6 @@ export function addShellCommand(program: Command) {
     .description(
       "Open an interactive shell in a sandbox.\n\nA sandbox has one shell. It keeps running when you leave with Ctrl-] or lose the connection, and everyone who opens it shares it. exit ends it. It isn't SSH, so it needs no key or port."
     )
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .action(shell)
 }

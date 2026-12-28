@@ -4,6 +4,7 @@ import type { SnapshotInfo } from "@crablethq/sdk"
 import type { Command } from "commander"
 
 import { client } from "../client.ts"
+import { findSandbox, SANDBOX } from "../find.ts"
 import {
   bytes,
   fromNow,
@@ -19,9 +20,9 @@ interface Json {
 }
 
 async function create(id: string, options: { name?: string } & Json) {
-  const crablet = await client()
+  const sandbox = await findSandbox(id)
   note("Saving its files…")
-  const info = await crablet.sandbox(id).snapshot({ name: options.name })
+  const info = await sandbox.snapshot({ name: options.name })
   if (options.json) return printJson(info)
   note(`Start one from it with: crablet create --snapshot ${info.id}`)
   await print(info.id)
@@ -62,10 +63,17 @@ export function addSnapshotCommands(program: Command) {
     .description(
       "Save a sandbox's files, and start any number of sandboxes from them. A snapshot is kept for 30 days after its last use."
     )
+    .addHelpText(
+      "after",
+      `
+Examples:
+  crablet snapshot create sbx_7f3a --name "dependencies installed"
+  crablet run --snapshot snap_5e2d npm test`
+    )
   snapshot
     .command("create")
     .description("Save a sandbox's files, and print the snapshot's ID")
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .option("--name <name>", "a name to tell it apart by")
     .option("--json", "print JSON")
     .action(create)

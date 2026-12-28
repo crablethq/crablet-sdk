@@ -23,6 +23,8 @@ const [PROGRAM, ...FIRST] = process.env.CRABLET_EXECUTABLE
   ? [path.resolve(process.env.CRABLET_EXECUTABLE)]
   : [process.execPath, path.resolve(import.meta.dirname, "../src/main.ts")]
 
+const NOT_THERE = `sbx_${"e".repeat(24)}`
+
 let api: FakeApi
 /** An empty folder here, for files and for the saved key. */
 let here: string
@@ -304,7 +306,7 @@ describe("exec", () => {
   })
 
   test("fails with 125 when Crablet does", async () => {
-    expect(await crablet(["exec", "sbx_none", "ls"])).toMatchObject({
+    expect(await crablet(["exec", NOT_THERE, "ls"])).toMatchObject({
       exitCode: 125,
       stderr: expect.stringContaining("not_found"),
     })
@@ -552,6 +554,64 @@ describe("the API key", () => {
   })
 })
 
+describe("a sandbox", () => {
+  test("goes by its name, or how its ID starts, in every command", async () => {
+    api.add()
+    const { id } = api.add({ name: "my app" })
+    await writeFile(path.join(here, "a.txt"), "a")
+    for (const which of ["my app", "sbx_2"]) {
+      const listed = "GET /v1/sandboxes?"
+      api.requests.length = 0
+      for (const args of [
+        ["exec", which, "true"],
+        ["cp", "a.txt", `${which}:a.txt`],
+        ["cp", `${which}:a.txt`, "b.txt"],
+        ["file", "ls", which],
+        ["file", "mv", `${which}:a.txt`, `${id}:b.txt`],
+        ["file", "rm", `${which}:b.txt`],
+        ["get", which],
+        ["top", which],
+        ["kill", which, "42"],
+      ])
+        expect(await crablet(args)).toMatchObject({ exitCode: 0 })
+      for (const request of api.requests)
+        expect(request.startsWith(listed) || request.includes(id)).toBe(true)
+    }
+    const json = await crablet(["exec", "my app", "--json", "true"])
+    expect(JSON.parse(json.stdout).sandboxId).toBe(id)
+    const { stderr } = await crablet(["delete", "my app"])
+    expect(stderr).toBe(`Deleted ${id}\n`)
+    expect(statuses()).toEqual(["running", "stopped"])
+  })
+
+  test("with its whole ID isn't looked up", async () => {
+    const { id } = api.add()
+    await crablet(["get", id])
+    expect(api.requests).toEqual([`GET /v1/sandboxes/${id}`])
+  })
+
+  test("has to be the only one that is meant", async () => {
+    const ids = [1, 2].map(() => api.add({ name: "web" }).id)
+    for (const which of ["web", "sbx_"]) {
+      const { exitCode, stderr } = await crablet(["delete", which])
+      expect(exitCode).toBe(1)
+      if (which === "web") for (const id of ids) expect(stderr).toContain(id)
+    }
+    expect(statuses()).toEqual(["running", "running"])
+  })
+
+  test("isn't guessed from a name that is gone, or an empty variable", async () => {
+    api.add()
+    api.add({ name: "old" }, "stopped")
+    // The first one's ID starts with 1f.
+    for (const which of ["1f", "old", "sbx_9", ""])
+      expect((await crablet(["delete", which])).exitCode).toBe(1)
+    expect(api.sandboxes[0]!.status).toBe("running")
+    const { stderr } = await crablet(["delete", "old"])
+    expect(stderr).toContain('No live sandbox has the name "old"')
+  })
+})
+
 test("create prints the ID alone, and sends no timeout of its own", async () => {
   const { stdout, stderr } = await crablet(["create"])
   expect(stdout).toBe(`${api.sandboxes[0]!.id}\n`)
@@ -580,9 +640,9 @@ test("list stops at the first sandbox that stopped", async () => {
 
 test("delete goes on after one that fails", async () => {
   const { id } = api.add()
-  const { exitCode, stderr } = await crablet(["delete", "sbx_none", id])
+  const { exitCode, stderr } = await crablet(["delete", NOT_THERE, id])
   expect(exitCode).toBe(1)
-  expect(stderr).toContain("sbx_none: not_found")
+  expect(stderr).toContain(`${NOT_THERE}: not_found`)
   expect(statuses()).toEqual(["stopped"])
 })
 
@@ -590,6 +650,34 @@ test("a wrong command line ends with 2", async () => {
   for (const args of [[], ["nope"], ["get"], ["list", "--nope"]])
     expect((await crablet(args)).exitCode).toBe(2)
   expect((await crablet(["--help"])).exitCode).toBe(0)
+})
+
+test("help shows what --help does, for any command", async () => {
+  for (const names of [[], ["run"], ["file", "ls"]]) {
+    const help = await crablet(["help", ...names])
+    expect(help).toMatchObject({ exitCode: 0, stderr: "" })
+    expect(help).toEqual(await crablet([...names, "--help"]))
+  }
+  expect(await crablet(["help", "file", "nope"])).toMatchObject({
+    exitCode: 2,
+    stderr: expect.stringContaining("unknown command 'nope'"),
+  })
+  expect(await crablet(["version"])).toEqual(await crablet(["--version"]))
+})
+
+test("a wrong command line is told how it is written", async () => {
+  for (const [args, usage] of [
+    [["nope"], "crablet <command> [options]"],
+    [["run"], "crablet run [options] [--] <command...>"],
+    [["exec"], "crablet exec <sandbox> [options] [--] <command...>"],
+    [["exec", "sbx_1"], "crablet exec <sandbox> [options] [--] <command...>"],
+    [["file", "cat"], "crablet file cat [options] <path>"],
+  ] as const) {
+    const { stdout, stderr } = await crablet([...args])
+    expect(stdout).toBe("")
+    expect(stderr).toContain(`Usage: ${usage}\nFor more: crablet`)
+  }
+  expect(api.requests).toEqual([])
 })
 
 test("a login opens a browser only where someone sees it", () => {

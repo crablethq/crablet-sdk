@@ -78,18 +78,12 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  # A release doesn't wait for this, because GitHub may have no Mac for it. Run
-  # it again when it was canceled.
+  # A release doesn't wait for this, because GitHub may have no Mac for it.
+  # apple-silicon.yml tests the other one for macOS, after the release.
   mac:
-    name: Test on a Mac (${{ matrix.target }})
+    name: Test on a Mac
     needs: executables
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: darwin-arm64, runner: macos-latest }
-          - { target: darwin-x64, runner: macos-26-intel }
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,10 +93,10 @@ jobs:
           node-version: 22.23.4
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: crablet-${{ matrix.target }}
+          name: crablet-darwin-x64
       - run: |
           mkdir packages/cli/out
-          tar -xzf crablet-${{ matrix.target }}.tar.gz -C packages/cli/out
+          tar -xzf crablet-darwin-x64.tar.gz -C packages/cli/out
           codesign --verify --strict --verbose packages/cli/out/crablet
       # For the tests' stand-in for a sandbox.
       - run: brew list gnu-tar >/dev/null 2>&1 || brew install --quiet gnu-tar

@@ -3,8 +3,8 @@
 import type { PreviewAccess } from "@crablethq/sdk"
 import { Option, type Command } from "commander"
 
-import { client } from "../client.ts"
 import { CliError } from "../errors.ts"
+import { findSandbox, SANDBOX } from "../find.ts"
 import { note, print, printJson, table, warn } from "../output.ts"
 
 interface Json {
@@ -24,11 +24,8 @@ async function open(
   options: { access?: PreviewAccess } & Json
 ) {
   const number = parsePort(port)
-  const preview = await (
-    await client()
-  )
-    .sandbox(id)
-    .previews.open(number, { access: options.access })
+  const { previews } = await findSandbox(id)
+  const preview = await previews.open(number, { access: options.access })
   if (options.json) return printJson(preview)
   note(
     preview.access === "link"
@@ -39,7 +36,7 @@ async function open(
 }
 
 async function list(id: string, { json }: Json) {
-  const previews = await (await client()).sandbox(id).previews.list()
+  const previews = await (await findSandbox(id)).previews.list()
   if (json) return printJson(previews)
   if (!previews.length) return warn("No ports are open.")
   await print(
@@ -52,7 +49,7 @@ async function list(id: string, { json }: Json) {
 
 async function close(id: string, port: string) {
   const number = parsePort(port)
-  await (await client()).sandbox(id).previews.close(number)
+  await (await findSandbox(id)).previews.close(number)
   warn(`Closed port ${number}`)
 }
 
@@ -63,10 +60,19 @@ export function addPreviewCommands(program: Command) {
     .description(
       "Open a server that runs in a sandbox at a URL of its own. The server has to listen on 0.0.0.0, not only on localhost."
     )
+    .addHelpText(
+      "after",
+      `
+Examples:
+  crablet exec sbx_7f3a -d -- npx vite --host --port 3000
+  crablet preview open sbx_7f3a 3000
+  crablet preview open sbx_7f3a 3000 --access link
+  crablet preview close sbx_7f3a 3000`
+    )
   preview
     .command("open")
     .description("Give a port a URL, and print it")
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .argument("<port>", "the port the server listens on")
     .addOption(
       new Option(
@@ -80,13 +86,13 @@ export function addPreviewCommands(program: Command) {
     .command("list")
     .alias("ls")
     .description("List the open ports and their URLs")
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .option("--json", "print JSON")
     .action(list)
   preview
     .command("close")
     .description("Make a port's URL stop working")
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .argument("<port>", "the port")
     .action(close)
 }

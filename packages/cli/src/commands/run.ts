@@ -7,6 +7,7 @@ import { Option, type Command } from "commander"
 
 import { client } from "../client.ts"
 import { CliError } from "../errors.ts"
+import { findSandbox, SANDBOX } from "../find.ts"
 import {
   follow,
   onStopSignal,
@@ -166,16 +167,17 @@ interface ExecOptions extends CommandOptions {
   detach?: boolean
 }
 
-async function exec(words: string[], options: ExecOptions) {
+async function exec(words: string[], options: ExecOptions, self: Command) {
   const [id, ...rest] = options.in ? [options.in, ...words] : words
-  if (!id) throw new CliError("Say which sandbox to run it in")
+  if (!id) self.error("error: missing required argument 'sandbox'")
+  if (!rest.length) self.error("error: missing required argument 'command'")
   const command = toCommand(rest)
-  const sandbox = (await client()).sandbox(id)
+  const sandbox = await findSandbox(id)
 
   if (options.detach) {
     const { id: commandId } = await start(sandbox, command, options)
-    if (options.json) return printJson({ sandboxId: id, commandId })
-    note(`Follow it with: crablet logs -f ${id} ${commandId}`)
+    if (options.json) return printJson({ sandboxId: sandbox.id, commandId })
+    note(`Follow it with: crablet logs -f ${sandbox.id} ${commandId}`)
     return print(commandId)
   }
 
@@ -206,7 +208,11 @@ async function exec(words: string[], options: ExecOptions) {
       signal: stop.signal,
     })
     if (json)
-      await printJson({ sandboxId: id, commandId: running.id, ...finished })
+      await printJson({
+        sandboxId: sandbox.id,
+        commandId: running.id,
+        ...finished,
+      })
     process.exitCode = finished.exitCode
   } catch (error) {
     if (!stopped || !stop.signal.aborted) throw error
@@ -219,7 +225,7 @@ async function logs(
   commandId: string,
   options: { follow?: boolean; json?: boolean }
 ) {
-  const sandbox = (await client()).sandbox(id)
+  const sandbox = await findSandbox(id)
   const command = sandbox.command(commandId)
   if (options.follow) {
     const finished = await follow(sandbox, command, { collect: options.json })
@@ -240,7 +246,7 @@ async function logs(
 }
 
 async function top(id: string, { json }: { json?: boolean }) {
-  const system = await (await client()).sandbox(id).system()
+  const system = await (await findSandbox(id)).system()
   if (json) return printJson(system)
   const { cpu, memory, disk, processes, ports } = system
   const space = ({ usedBytes, totalBytes }: typeof memory) =>
@@ -279,7 +285,7 @@ async function kill(
   commandId: string,
   options: { signal: "SIGTERM" | "SIGINT" | "SIGKILL"; json?: boolean }
 ) {
-  const sandbox = (await client()).sandbox(id)
+  const sandbox = await findSandbox(id)
   if (/^\d+$/.test(commandId)) {
     const pid = Number(commandId)
     await sandbox.killProcess(pid, options.signal)
@@ -364,10 +370,17 @@ Examples:
     .description(
       "Show the output of a command, also after it ended, as long as its sandbox runs.\n\nWithout --follow, that is the last 64 KiB of stdout and of stderr. With it, it is everything from the start, until the command ends, and the exit code is the command's."
     )
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .argument("<command>", "the command's ID, from exec --detach")
     .option("-f, --follow", "print everything, and wait until it ends")
     .option("--json", "print JSON, with the status and exit code")
+    .addHelpText(
+      "after",
+      `
+Examples:
+  crablet logs sbx_7f3a exec_1b2c
+  crablet logs -f sbx_7f3a exec_1b2c`
+    )
     .action(logs)
 
   program
@@ -376,7 +389,7 @@ Examples:
     .description(
       "Show a sandbox's CPU, memory and disk, the ports that something listens on, and its processes, the busiest first. This doesn't count as using it, so it still pauses when idle."
     )
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .option("--json", "print JSON")
     .action(top)
 
@@ -386,7 +399,7 @@ Examples:
     .description(
       "Stop a command and what it started, or any one process by its PID from crablet top. The sandbox carries on."
     )
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .argument("<command>", "the command's ID, from exec --detach, or a PID")
     .addOption(
       new Option("-s, --signal <signal>", "what to send")
@@ -394,6 +407,13 @@ Examples:
         .default("SIGTERM")
     )
     .option("--json", "print JSON")
+    .addHelpText(
+      "after",
+      `
+Examples:
+  crablet kill sbx_7f3a exec_1b2c
+  crablet kill sbx_7f3a 1234 --signal SIGKILL`
+    )
     .action(kill)
 }
 

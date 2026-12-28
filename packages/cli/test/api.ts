@@ -120,7 +120,8 @@ export class FakeApi {
   }
 
   add(input: Record<string, unknown> = {}, status = "running"): Sandbox {
-    const id = `sbx_${String(this.sandboxes.length + 1).padStart(24, "0")}`
+    // Each starts in its own way: sbx_1f, sbx_2f.
+    const id = `sbx_${`${this.sandboxes.length + 1}f`.padEnd(24, "0")}`
     const sandbox = { id, status, stopReason: null, input }
     this.sandboxes.push(sandbox)
     return sandbox

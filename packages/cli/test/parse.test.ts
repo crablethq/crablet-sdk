@@ -58,13 +58,15 @@ describe("secrets", () => {
 
 test("paths here and in a sandbox", () => {
   const inSandbox = (text: string) => parseLocation(`sbx_7f3a:${text}`)
-  expect(parseLocation("./a:b")).toEqual({ sandboxId: null, path: "./a:b" })
+  expect(parseLocation("./a:b")).toEqual({ sandbox: null, path: "./a:b" })
   expect(inSandbox("")).toEqual({
-    sandboxId: "sbx_7f3a",
+    sandbox: "sbx_7f3a",
     path: "/workspace",
     isFolder: true,
     isContents: false,
   })
+  expect(parseLocation("my app:a.ts")).toMatchObject({ sandbox: "my app" })
+  expect(parseLocation("C:\\a", "win32").sandbox).toBeNull()
   expect(inSandbox("src/a.ts")).toMatchObject({
     path: "/workspace/src/a.ts",
     isFolder: false,

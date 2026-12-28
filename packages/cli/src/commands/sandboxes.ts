@@ -4,6 +4,7 @@ import type { SandboxInfo } from "@crablethq/sdk"
 import type { Command } from "commander"
 
 import { client } from "../client.ts"
+import { finder, findSandbox, liveSandboxes, SANDBOX } from "../find.ts"
 import {
   details,
   ending,
@@ -37,17 +38,11 @@ async function create(options: SandboxOptions & Json) {
   await print(info.id)
 }
 
-/** The API sorts by status with the stopped ones last. */
 async function list(options: { all?: boolean } & Json) {
   const crablet = await client()
-  const found: SandboxInfo[] = []
-  const sandboxes = crablet.sandboxes.all(
-    options.all ? {} : { sort: "status", order: "asc" }
-  )
-  for await (const { info } of sandboxes) {
-    if (!options.all && info.status === "stopped") break
-    found.push(info)
-  }
+  const found = options.all
+    ? (await Array.fromAsync(crablet.sandboxes.all())).map(({ info }) => info)
+    : await liveSandboxes(crablet)
   if (options.json) return printJson(found)
   if (!found.length)
     return warn(
@@ -77,7 +72,7 @@ function ends(info: SandboxInfo): string {
 }
 
 async function get(id: string, { json }: Json) {
-  const info = await (await client()).sandbox(id).get()
+  const info = await (await findSandbox(id)).get()
   if (json) return printJson(info)
   const { network } = info
   await print(
@@ -107,13 +102,16 @@ async function get(id: string, { json }: Json) {
 }
 
 async function pause(id: string, { json }: Json) {
+  const sandbox = await findSandbox(id)
   note("Saving its files…")
-  const info = await (await client()).sandbox(id).pause()
+  const info = await sandbox.pause()
   if (json) return printJson(info)
   // Another request may still be saving them.
   if (info.status !== "paused" || !info.expiresAt)
-    return warn(`${id} is ${info.status}.`)
-  warn(`Paused ${id}. Its files are kept until ${info.expiresAt.slice(0, 10)}.`)
+    return warn(`${info.id} is ${info.status}.`)
+  warn(
+    `Paused ${info.id}. Its files are kept until ${info.expiresAt.slice(0, 10)}.`
+  )
 }
 
 async function resume(
@@ -121,7 +119,7 @@ async function resume(
   options: { timeout?: string; idleTimeout?: string } & Json
 ) {
   const timeouts = toTimeouts(options)
-  const info = await (await client()).sandbox(id).resume(timeouts)
+  const info = await (await findSandbox(id)).resume(timeouts)
   if (options.json) return printJson(info)
   // One that runs already keeps the timeout it had.
   const ignored = Object.entries(timeouts).some(
@@ -129,23 +127,30 @@ async function resume(
   )
   warn(
     ignored
-      ? `${id} was running already, so its timeout is the one it had. It ${ending(info)}.`
-      : `Resumed ${id}. It ${ending(info)}.`
+      ? `${info.id} was running already, so its timeout is the one it had. It ${ending(info)}.`
+      : `Resumed ${info.id}. It ${ending(info)}.`
   )
 }
 
 async function remove(ids: string[], { json }: Json) {
-  const crablet = await client()
+  const find = finder(await client())
+  // All of them are found before the first is deleted.
+  const found = await Promise.allSettled(ids.map(find))
   const results = await Promise.allSettled(
-    ids.map((id) => crablet.sandbox(id).delete())
+    found.map((one) =>
+      one.status === "fulfilled"
+        ? one.value.delete()
+        : Promise.reject(one.reason)
+    )
   )
   const deleted: SandboxInfo[] = []
   for (const [i, result] of results.entries()) {
     if (result.status === "fulfilled") {
       deleted.push(result.value)
-      if (!json) warn(`Deleted ${ids[i]}`)
+      if (!json) warn(`Deleted ${result.value.id}`)
     } else if (ids.length > 1) {
-      warn(`${ids[i]}: ${result.reason.message}`)
+      const { message, hint } = result.reason
+      warn(`${ids[i]}: ${message}${hint ? `. ${hint}` : ""}`)
       process.exitCode = 1
     } else throw result.reason
   }
@@ -183,7 +188,7 @@ Examples:
   program
     .command("get")
     .description("Show one sandbox")
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .option("--json", "print JSON")
     .action(get)
   program
@@ -192,7 +197,7 @@ Examples:
     .description(
       "Save a sandbox's files and stop it, to go on later under the same ID. Its commands and servers end. The files are kept for 30 days. The next command resumes it."
     )
-    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<sandbox>", SANDBOX)
     .option("--json", "print JSON")
     .action(pause)
   addTimeoutOptions(
@@ -202,7 +207,7 @@ Examples:
       .description(
         "Start a paused sandbox again from its files. exec, shell, cp and the like do it too, so this is for having it ready, or for another timeout than it had."
       )
-      .argument("<sandbox>", "the sandbox's ID")
+      .argument("<sandbox>", SANDBOX)
   )
     .option("--json", "print JSON")
     .action(resume)
@@ -210,7 +215,7 @@ Examples:
     .command("delete")
     .alias("rm")
     .description("Delete sandboxes, with everything in them")
-    .argument("<sandbox...>", "their IDs")
+    .argument("<sandbox...>", "their names or IDs, or how the IDs start")
     .option("--json", "print JSON")
     .action(remove)
 }

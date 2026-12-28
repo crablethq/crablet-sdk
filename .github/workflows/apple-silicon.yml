@@ -1,0 +1,63 @@
+name: Apple silicon
+
+# Runs the command line's tests against the released executable for Macs with
+# Apple silicon. GitHub often has no such Mac free. This isn't a part of
+# Publish, because there it would hold up the next release, and make one that
+# went well look failed. After a cancelled one, Run workflow tries again.
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test the executable
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.23.4
+      - run: |
+          mkdir packages/cli/out
+          gh release download --pattern crablet-darwin-arm64.tar.gz
+          tar -xzf crablet-darwin-arm64.tar.gz -C packages/cli/out
+          codesign --verify --strict --verbose packages/cli/out/crablet
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # For the tests' stand-in for a sandbox.
+      - run: brew list gnu-tar >/dev/null 2>&1 || brew install --quiet gnu-tar
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir packages/cli test
+        env:
+          CRABLET_EXECUTABLE: out/crablet
+
+  # After 15 minutes without a Mac, GitHub gives up and calls the run failed,
+  # whatever continue-on-error says. Cancelled before that, it isn't one.
+  no-mac:
+    name: Cancel when there is no Mac
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+    steps:
+      - run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          for _ in $(seq 24); do
+            sleep 30
+            status=$(gh api "$run/jobs" --jq '.jobs[] | select(.name == "Test the executable").status') || continue
+            [ "$status" = queued ] || exit 0
+          done
+          echo "::warning::GitHub had no Mac with Apple silicon for 12 minutes"
+          gh api --method POST "$run/cancel"
+        env:
+          GH_TOKEN: ${{ github.token }}
