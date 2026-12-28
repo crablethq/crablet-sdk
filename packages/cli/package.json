@@ -1,6 +1,6 @@
 {
   "name": "crablet",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Command line for Crablet: cloud Linux sandboxes for your agents",
   "keywords": [
     "agents",

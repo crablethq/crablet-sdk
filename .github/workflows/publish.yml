@@ -1,25 +1,30 @@
 name: Publish
 
-# Publishes the versions that npm and PyPI don't have yet, when a GitHub release
-# is published, or for one of them when run by hand. Both registries trust this
-# workflow, so there are no tokens. A new npm package's first version has to be
-# published by hand.
+# Checks every push to main, then publishes the packages whose version npm and
+# PyPI don't have yet. Both registries trust this workflow, so there are no
+# tokens. A new npm package's first version has to be published by hand.
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      registry:
-        type: choice
-        options: [pypi, npm]
-        required: true
+
+# A release runs to its end. A newer push waits.
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yml
+
   npm:
-    if: github.event_name == 'release' || inputs.registry == 'npm'
+    needs: checks
+    # Run workflow can start this from any branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: npm
@@ -57,7 +62,8 @@ jobs:
           done
 
   pypi:
-    if: github.event_name == 'release' || inputs.registry == 'pypi'
+    needs: checks
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: pypi
@@ -69,6 +75,32 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: 0.11.32
-      - run: uv build --out-dir dist
+      - name: Publish the version if PyPI doesn't have it
         working-directory: packages/python
-      - run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ packages/python/dist/*
+        run: |
+          version=$(uv version --short)
+          if curl -fsS -o /dev/null "https://pypi.org/pypi/crablet/$version/json"; then
+            echo "PyPI has crablet $version"
+            exit 0
+          fi
+          uv build --out-dir dist
+          uv publish --trusted-publishing always dist/*
+
+  release:
+    name: GitHub release
+    needs: [npm, pypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          tag="v$(node -p "require('./packages/sdk/package.json').version")"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag has a release"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
