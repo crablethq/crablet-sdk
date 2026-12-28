@@ -8,7 +8,7 @@ With [Homebrew](https://brew.sh), on macOS and Linux:
 brew install crablethq/tap/crablet
 ```
 
-Without it, this puts one file in `~/.local/bin`. Run it again to update:
+Without it, this puts one file in `~/.local/bin`. It works on macOS and Linux:
 
 ```bash
 curl -fsSL https://crablet.dev/install.sh | sh
@@ -25,6 +25,8 @@ Then sign in:
 ```bash
 crablet login
 ```
+
+`crablet update` gets the latest version, whichever way you installed it.
 
 Create an API key in the [dashboard](https://crablet.dev/dashboard/api-keys). `crablet login` saves it in a file that only you can read. In CI and for agents, set `CRABLET_API_KEY` instead. Copying folders needs `tar`, which macOS and most Linux systems have.
 

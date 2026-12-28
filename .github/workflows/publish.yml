@@ -52,10 +52,16 @@ jobs:
           bun-version: 1.4.5
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir packages/cli run build:executable --target=bun-${{ matrix.target }}
-      # macOS starts nothing without a valid signature. Bun makes one that
-      # names nobody, which is enough for a file that isn't from a browser.
-      - if: startsWith(matrix.target, 'darwin')
-        run: codesign --verify --strict --verbose packages/cli/out/crablet
+      # Macs with Apple silicon start nothing without a valid signature. One
+      # that names nobody is enough for a file that isn't from a browser. Bun
+      # makes one too, but for Intel it isn't valid.
+      - if: runner.os == 'macOS'
+        run: |
+          codesign --force --sign - packages/cli/out/crablet
+          codesign --verify --strict --verbose packages/cli/out/crablet
+      # For the tests' stand-in for a sandbox.
+      - if: runner.os == 'macOS'
+        run: brew list gnu-tar >/dev/null 2>&1 || brew install --quiet gnu-tar
       - if: ${{ !endsWith(matrix.target, 'musl') }}
         run: pnpm --dir packages/cli test
         env:
@@ -211,6 +217,7 @@ jobs:
           version=$(node -p "require('./packages/sdk/package.json').version")
           curl -fsSL https://crablet.dev/install.sh | sh
           test "$(~/.local/bin/crablet --version)" = "$version"
+          ~/.local/bin/crablet update
       - if: runner.os == 'macOS'
         run: |
           version=$(node -p "require('./packages/sdk/package.json').version")

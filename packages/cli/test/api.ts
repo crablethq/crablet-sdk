@@ -14,6 +14,14 @@ import path from "node:path"
 import { buffer } from "node:stream/consumers"
 import { onTestFinished } from "vitest"
 
+/** A sandbox has GNU tar. On a Mac: brew install gnu-tar */
+const GNU_PATH = [
+  ...["/opt/homebrew", "/usr/local"].map(
+    (prefix) => `${prefix}/opt/gnu-tar/libexec/gnubin`
+  ),
+  process.env.PATH,
+].join(":")
+
 export const API_KEY = "crb_right"
 
 interface Sandbox {
@@ -203,7 +211,7 @@ export class FakeApi {
       text.replaceAll(/\/(?=workspace|tmp\/\.crablet)/g, `${this.root}/`)
     const child = spawn("bash", ["-c", inRoot(input.command)], {
       cwd: inRoot(input.cwd ?? "/workspace"),
-      env: { ...process.env, ...input.env },
+      env: { ...process.env, PATH: GNU_PATH, ...input.env },
       // A process group, so a signal reaches what it started too.
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],

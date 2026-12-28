@@ -9,6 +9,7 @@ import { addRunCommands, sandboxFirst } from "./commands/run.ts"
 import { addSandboxCommands } from "./commands/sandboxes.ts"
 import { addShellCommand } from "./commands/shell.ts"
 import { addSnapshotCommands } from "./commands/snapshots.ts"
+import { addUpdateCommand } from "./commands/update.ts"
 import { CliError } from "./errors.ts"
 import { onReaderLeft } from "./follow.ts"
 import { VERSION } from "./version.ts"
@@ -54,6 +55,7 @@ addSnapshotCommands(program)
 addFileCommands(program)
 addPreviewCommands(program)
 addAccountCommands(program)
+addUpdateCommand(program)
 
 process.stdout.on("error", (error: NodeJS.ErrnoException) => {
   if (error.code !== "EPIPE") throw error
