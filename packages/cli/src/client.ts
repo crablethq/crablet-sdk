@@ -1,13 +1,8 @@
-import { readFileSync } from "node:fs"
-
 import { Crablet } from "@crablethq/sdk"
 
 import { apiUrl, findApiKey } from "./config.ts"
 import { CliError } from "./errors.ts"
-
-export const VERSION: string = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8")
-).version
+import { VERSION } from "./version.ts"
 
 export function clientWith(apiKey: string): Crablet {
   return new Crablet({

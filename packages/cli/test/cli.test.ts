@@ -17,7 +17,10 @@ import { beforeEach, describe, expect, onTestFinished, test } from "vitest"
 
 import { API_KEY, FakeApi } from "./api.ts"
 
-const MAIN = path.resolve(import.meta.dirname, "../src/main.ts")
+/** The source, or an executable made from it (scripts/build-executable.mjs). */
+const [PROGRAM, ...FIRST] = process.env.CRABLET_EXECUTABLE
+  ? [path.resolve(process.env.CRABLET_EXECUTABLE)]
+  : [process.execPath, path.resolve(import.meta.dirname, "../src/main.ts")]
 
 let api: FakeApi
 /** An empty folder here, for files and for the saved key. */
@@ -37,7 +40,7 @@ interface Options {
 
 /** Starts the CLI, signed in unless `env` says otherwise. */
 function spawnCli(args: string[], { stdin = "", env }: Options = {}) {
-  const child = spawn(process.execPath, [MAIN, ...args], {
+  const child = spawn(PROGRAM!, [...FIRST, ...args], {
     cwd: here,
     env: {
       PATH: process.env.PATH,

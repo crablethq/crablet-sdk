@@ -2,7 +2,6 @@
 import { ApiError, CrabletError } from "@crablethq/sdk"
 import { Command, CommanderError } from "commander"
 
-import { VERSION } from "./client.ts"
 import { addAccountCommands } from "./commands/account.ts"
 import { addFileCommands } from "./commands/files.ts"
 import { addPreviewCommands } from "./commands/previews.ts"
@@ -12,6 +11,7 @@ import { addShellCommand } from "./commands/shell.ts"
 import { addSnapshotCommands } from "./commands/snapshots.ts"
 import { CliError } from "./errors.ts"
 import { onReaderLeft } from "./follow.ts"
+import { VERSION } from "./version.ts"
 
 const HINTS: Record<string, string> = {
   unauthorized: "Run crablet login again, or check CRABLET_API_KEY.",
