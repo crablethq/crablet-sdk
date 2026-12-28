@@ -1,0 +1,240 @@
+// A stand-in for the API: sandboxes share a folder here, and their commands run
+// in this computer's bash.
+
+import { spawn, type ChildProcess } from "node:child_process"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http"
+import type { AddressInfo } from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { buffer } from "node:stream/consumers"
+import { onTestFinished } from "vitest"
+
+export const API_KEY = "crb_right"
+
+interface Sandbox {
+  id: string
+  status: string
+  stopReason: string | null
+  /** What the create request asked for. */
+  input: Record<string, unknown>
+}
+
+interface CommandInput {
+  command: string
+  cwd?: string
+  env?: Record<string, string>
+}
+
+interface Exec {
+  child: ChildProcess
+  events: string[]
+  end: { status: string; exitCode: number | null } | null
+  /** Sends what is new to whoever follows it. */
+  changed: () => void
+}
+
+export class FakeApi {
+  url = ""
+  /** The folder that stands for a sandbox's `/`. */
+  root = ""
+  /** How long creating a sandbox takes. */
+  createMs = 0
+  readonly sandboxes: Sandbox[] = []
+  readonly requests: string[] = []
+  readonly commands: CommandInput[] = []
+  readonly #execs = new Map<string, Exec>()
+
+  async listen() {
+    this.root = await mkdtemp(path.join(os.tmpdir(), "crablet-cli-"))
+    await mkdir(this.path("/workspace"))
+    await mkdir(this.path("/tmp"))
+    const server = createServer((request, response) => {
+      this.#answer(request, response).catch((error) => {
+        response.writeHead(500).end(String(error))
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    this.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    onTestFinished(async () => {
+      for (const { child } of this.#execs.values()) kill(child, "SIGKILL")
+      server.closeAllConnections()
+      server.close()
+      await rm(this.root, { recursive: true })
+    })
+    return this
+  }
+
+  add(input: Record<string, unknown> = {}, status = "running"): Sandbox {
+    const id = `sbx_${String(this.sandboxes.length + 1).padStart(24, "0")}`
+    const sandbox = { id, status, stopReason: null, input }
+    this.sandboxes.push(sandbox)
+    return sandbox
+  }
+
+  /** Where a sandbox's path is here. */
+  path(inSandbox: string) {
+    return path.join(this.root, inSandbox)
+  }
+
+  expire(sandbox: Sandbox) {
+    sandbox.status = "stopped"
+    sandbox.stopReason = "expired"
+    for (const exec of this.#execs.values()) {
+      exec.end = { status: "lost", exitCode: null }
+      kill(exec.child, "SIGKILL")
+      exec.changed()
+    }
+  }
+
+  #info({ id, status, stopReason, input }: Sandbox) {
+    const createdAt = new Date().toISOString()
+    return {
+      id,
+      name: input.name ?? null,
+      image: "base",
+      size: "small",
+      status,
+      stopReason,
+      createdAt,
+      timeoutSeconds: input.timeoutSeconds ?? null,
+      idleTimeoutSeconds: input.timeoutSeconds
+        ? null
+        : (input.idleTimeoutSeconds ?? 600),
+      expiresAt: input.timeoutSeconds
+        ? new Date(Date.now() + Number(input.timeoutSeconds) * 1000)
+        : null,
+      stoppedAt: status === "stopped" ? createdAt : null,
+      managedBy: null,
+      snapshotId: null,
+      network: null,
+    }
+  }
+
+  async #answer(request: IncomingMessage, response: ServerResponse) {
+    const url = new URL(request.url!, "http://api")
+    this.requests.push(`${request.method} ${url.pathname}${url.search}`)
+    const json = (status: number, body: unknown) =>
+      response
+        .writeHead(status, { "Content-Type": "application/json" })
+        .end(JSON.stringify(body))
+    const fail = (status: number, code: string) =>
+      json(status, { error: { code, message: code } })
+
+    if (request.headers.authorization !== `Bearer ${API_KEY}`)
+      return fail(401, "unauthorized")
+    const body = await buffer(request)
+    const input = () => (body.length ? JSON.parse(body.toString()) : {})
+    const [, , kind, id, part, execId, action] = url.pathname.split("/")
+    if (kind !== "sandboxes") return fail(404, "not_found")
+
+    if (!id) {
+      if (request.method === "POST") {
+        await new Promise((resolve) => setTimeout(resolve, this.createMs))
+        return json(201, this.#info(this.add(input())))
+      }
+      const page = Number(url.searchParams.get("page") ?? 1)
+      return json(200, {
+        sandboxes: this.sandboxes
+          .slice((page - 1) * 2, page * 2)
+          .map((sandbox) => this.#info(sandbox)),
+        pageSize: 2,
+        total: this.sandboxes.length,
+        live: 1,
+        liveLimit: 3,
+      })
+    }
+
+    const sandbox = this.sandboxes.find((sandbox) => sandbox.id === id)
+    if (!sandbox) return fail(404, "not_found")
+    if (!part) {
+      if (request.method === "DELETE") {
+        sandbox.status = "stopped"
+        for (const { child } of this.#execs.values()) kill(child, "SIGKILL")
+      }
+      return json(200, this.#info(sandbox))
+    }
+    if (part === "exec") return json(202, { execId: this.#start(input()) })
+    if (part === "files") {
+      const file = this.path(url.searchParams.get("path")!)
+      if (request.method === "PUT") {
+        await mkdir(path.dirname(file), { recursive: true })
+        await writeFile(file, body)
+        return json(200, { path: file, size: body.length })
+      }
+      const bytes = await readFile(file).catch(() => null)
+      if (!bytes) return fail(404, "not_found")
+      return response
+        .writeHead(200, { "Content-Length": bytes.length })
+        .end(bytes)
+    }
+
+    const exec = this.#execs.get(execId ?? "")
+    if (part !== "execs" || !exec) return fail(404, "not_found")
+    if (action === "kill") {
+      kill(exec.child, input().signal)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    if (action !== "stream")
+      return json(200, {
+        execId,
+        ...(exec.end ?? { status: "running", exitCode: null }),
+        stdout: "",
+        stderr: "",
+      })
+    response.writeHead(200, { "Content-Type": "text/event-stream" })
+    let sent = 0
+    exec.changed = () => {
+      while (sent < exec.events.length) response.write(exec.events[sent++])
+      if (exec.end)
+        response.end(`event: end\ndata: ${JSON.stringify(exec.end)}\n\n`)
+    }
+    exec.changed()
+  }
+
+  #start(input: CommandInput): string {
+    this.commands.push(input)
+    // A sandbox's absolute paths are in the folder here.
+    const inRoot = (text: string) =>
+      text.replaceAll(/\/(?=workspace|tmp\/\.crablet)/g, `${this.root}/`)
+    const child = spawn("bash", ["-c", inRoot(input.command)], {
+      cwd: inRoot(input.cwd ?? "/workspace"),
+      env: { ...process.env, ...input.env },
+      // A process group, so a signal reaches what it started too.
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    const exec: Exec = { child, events: [], end: null, changed: () => {} }
+    for (const name of ["stdout", "stderr"] as const)
+      child[name]!.setEncoding("utf8").on("data", (text: string) => {
+        const data = JSON.stringify({ text })
+        exec.events.push(
+          `id: ${exec.events.length}-0\nevent: ${name}\ndata: ${data}\n\n`
+        )
+        exec.changed()
+      })
+    child.on("close", (code, signal) => {
+      exec.end ??= {
+        status: "exited",
+        exitCode: signal ? 128 + os.constants.signals[signal] : code,
+      }
+      exec.changed()
+    })
+    const id = `exec_${this.#execs.size + 1}`
+    this.#execs.set(id, exec)
+    return id
+  }
+}
+
+function kill(child: ChildProcess, signal: NodeJS.Signals) {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  try {
+    process.kill(-child.pid!, signal)
+  } catch {
+    // It just ended.
+  }
+}

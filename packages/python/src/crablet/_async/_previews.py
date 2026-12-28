@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from typing import Literal
+from urllib.parse import quote
+
+from .._types import Preview, parse
+from ._http import AsyncHttp
+
+
+class AsyncPreviews:
+    """The preview URLs of one sandbox."""
+
+    def __init__(self, http: AsyncHttp, sandbox_id: str) -> None:
+        """Use ``sandbox.previews``."""
+        self._http = http
+        self._path = f"/sandboxes/{quote(sandbox_id, safe='')}/previews"
+
+    async def open(
+        self, port: int, *, access: Literal["workspace", "link"] | None = None
+    ) -> Preview:
+        """Gives a port a URL for the browser. The server must listen on 0.0.0.0.
+        A port that is already open keeps its URL.
+
+        ``access`` is ``workspace`` for signed-in members of your workspace, or
+        ``link`` for anyone who has the URL. Left out, a new preview is
+        ``workspace`` and an open one stays as it is.
+        """
+        return parse(
+            Preview,
+            await self._http.json(
+                "POST",
+                self._path,
+                json={"port": port, "access": access},
+                repeatable=True,
+            ),
+        )
+
+    async def list(self) -> list[Preview]:
+        """The open previews, lowest port first."""
+        answer = await self._http.json("GET", self._path)
+        return [parse(Preview, preview) for preview in answer["previews"]]
+
+    async def close(self, port: int) -> None:
+        """The URL stops working. Opening the port again makes a new one."""
+        await self._http.json("DELETE", f"{self._path}/{port}")

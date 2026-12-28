@@ -1,0 +1,1578 @@
+openapi: 3.1.0
+info:
+  title: Crablet API
+  version: "1"
+  description: Create, use and delete Linux sandboxes.
+servers:
+  - url: https://api.crablet.dev
+security:
+  - apiKey: []
+tags:
+  - name: Sandboxes
+  - name: Snapshots
+  - name: Commands
+  - name: Files
+  - name: Previews
+  - name: Usage
+paths:
+  /v1/sandboxes:
+    post:
+      operationId: createSandbox
+      tags:
+        - Sandboxes
+      summary: Create a sandbox
+      description: Starts a sandbox, from an image or a snapshot, and answers when it is running. It pauses when nobody uses it, and keeps its files. With `timeoutSeconds`, it is deleted at that time instead.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSandbox"
+            examples:
+              image:
+                summary: From an image
+                value:
+                  image: base
+                  size: small
+              deadline:
+                summary: With a deadline
+                value:
+                  image: base
+                  size: small
+                  timeoutSeconds: 1800
+              snapshot:
+                summary: From a snapshot
+                value:
+                  snapshotId: snap_5e2d8b1f04c7a96e3d5b7f12
+      responses:
+        "201":
+          description: The sandbox is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/SnapshotNotFound"
+        "429":
+          $ref: "#/components/responses/AnyLimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+    get:
+      operationId: listSandboxes
+      tags:
+        - Sandboxes
+      summary: List sandboxes
+      description: Lists the workspace's sandboxes, 25 to a page. Stopped ones are included. Without `sort`, the newest come first.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - name: sort
+          in: query
+          description: What to sort by. `ends` is when a sandbox stopped or will be deleted. Ones without a deadline come as if they ended last.
+          schema:
+            type: string
+            enum:
+              - created
+              - ends
+              - status
+              - size
+            default: created
+        - name: order
+          in: query
+          description: Highest or lowest first.
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+            default: desc
+      responses:
+        "200":
+          description: One page of sandboxes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxList"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/sandboxes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    get:
+      operationId: getSandbox
+      tags:
+        - Sandboxes
+      summary: Get a sandbox
+      description: Returns a sandbox, also after it stopped.
+      responses:
+        "200":
+          description: The sandbox.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteSandbox
+      tags:
+        - Sandboxes
+      summary: Delete a sandbox
+      description: Stops a sandbox and deletes everything in it. Calling it again returns the same stopped sandbox.
+      responses:
+        "200":
+          description: The sandbox is stopped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+              example:
+                id: sbx_7f3a9c2e41b85d06a1f4e93b
+                name: Fix the login test
+                workspaceId: org_04be1d7a92c3f5806e1b2d47
+                image: base
+                size: small
+                status: stopped
+                timeoutSeconds: null
+                idleTimeoutSeconds: 600
+                createdAt: 2026-12-28T09:00:00.000Z
+                expiresAt: null
+                pausedAt: null
+                stoppedAt: 2026-12-28T09:04:12.000Z
+                stopReason: deleted
+                managedBy: null
+                snapshotId: null
+                network: null
+        "202":
+          description: The sandbox is still `stopping`. Crablet keeps trying; you don't have to do anything.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+              example:
+                id: sbx_7f3a9c2e41b85d06a1f4e93b
+                name: Fix the login test
+                workspaceId: org_04be1d7a92c3f5806e1b2d47
+                image: base
+                size: small
+                status: stopping
+                timeoutSeconds: null
+                idleTimeoutSeconds: 600
+                createdAt: 2026-12-28T09:00:00.000Z
+                expiresAt: null
+                pausedAt: null
+                stoppedAt: null
+                stopReason: deleted
+                managedBy: null
+                snapshotId: null
+                network: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/sandboxes/{id}/pause:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    post:
+      operationId: pauseSandbox
+      tags:
+        - Sandboxes
+      summary: Pause a sandbox
+      description: Saves the sandbox's files and stops it. It keeps its ID, its network rules and its secrets for 30 days, and resumes when you use it. Processes and memory are not saved. Pausing a paused sandbox changes nothing.
+      responses:
+        "200":
+          description: The sandbox is paused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+              example:
+                id: sbx_7f3a9c2e41b85d06a1f4e93b
+                name: Fix the login test
+                workspaceId: org_04be1d7a92c3f5806e1b2d47
+                image: base
+                size: small
+                status: paused
+                timeoutSeconds: null
+                idleTimeoutSeconds: 600
+                createdAt: 2026-12-28T09:00:00.000Z
+                expiresAt: 2027-01-27T09:05:00.000Z
+                pausedAt: 2026-12-28T09:05:03.000Z
+                stoppedAt: null
+                stopReason: null
+                managedBy: null
+                snapshotId: null
+                network: null
+        "202":
+          description: The sandbox is still `pausing`. Get it until its `status` changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+              example:
+                id: sbx_7f3a9c2e41b85d06a1f4e93b
+                name: Fix the login test
+                workspaceId: org_04be1d7a92c3f5806e1b2d47
+                image: base
+                size: small
+                status: pausing
+                timeoutSeconds: null
+                idleTimeoutSeconds: 600
+                createdAt: 2026-12-28T09:00:00.000Z
+                expiresAt: null
+                pausedAt: null
+                stoppedAt: null
+                stopReason: null
+                managedBy: null
+                snapshotId: null
+                network: null
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/SnapshotLimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/resume:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    post:
+      operationId: resumeSandbox
+      tags:
+        - Sandboxes
+      summary: Resume a sandbox
+      description: Starts a paused sandbox again from its files, with the same ID, network rules and secrets. Using the sandbox does this too, so you need it only to have the sandbox ready, or to change its timeout. If it fails, the sandbox stays paused. Resuming a running sandbox changes nothing.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              description: At most one of the two. Without either, it keeps what it had.
+              properties:
+                idleTimeoutSeconds:
+                  type: integer
+                  minimum: 60
+                  maximum: 3600
+                  description: Pause it after this long without use, and give it no deadline.
+                timeoutSeconds:
+                  type: integer
+                  minimum: 1
+                  maximum: 3600
+                  description: Delete it this long from now, and don't pause it when idle.
+            example:
+              idleTimeoutSeconds: 1800
+      responses:
+        "200":
+          description: The sandbox is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+        "202":
+          description: Another request is already resuming it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+              example:
+                id: sbx_7f3a9c2e41b85d06a1f4e93b
+                name: Fix the login test
+                workspaceId: org_04be1d7a92c3f5806e1b2d47
+                image: base
+                size: small
+                status: resuming
+                timeoutSeconds: null
+                idleTimeoutSeconds: 600
+                createdAt: 2026-12-28T09:00:00.000Z
+                expiresAt: null
+                pausedAt: null
+                stoppedAt: null
+                stopReason: null
+                managedBy: null
+                snapshotId: null
+                network: null
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The sandbox isn't paused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: sandbox_not_paused
+                  message: Sandbox sbx_7f3a9c2e41b85d06a1f4e93b is stopped
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/snapshots:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    post:
+      operationId: createSnapshot
+      tags:
+        - Snapshots
+      summary: Take a snapshot
+      description: Saves the files of a sandbox, which keeps running. A paused one resumes first. Network rules and secrets are not saved.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type:
+                    - string
+                    - "null"
+                  maxLength: 100
+                  description: For telling snapshots apart. It doesn't have to be unique.
+            example:
+              name: Dependencies installed
+      responses:
+        "201":
+          description: The files are saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Snapshot"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/AnyLimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/snapshots:
+    get:
+      operationId: listSnapshots
+      tags:
+        - Snapshots
+      summary: List snapshots
+      description: Lists the workspace's snapshots, 25 to a page, the newest first. Paused sandboxes are not in it.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200":
+          description: One page of snapshots.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SnapshotList"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/snapshots/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SnapshotId"
+    get:
+      operationId: getSnapshot
+      tags:
+        - Snapshots
+      summary: Get a snapshot
+      description: Returns a snapshot.
+      responses:
+        "200":
+          description: The snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Snapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/SnapshotNotFound"
+    delete:
+      operationId: deleteSnapshot
+      tags:
+        - Snapshots
+      summary: Delete a snapshot
+      description: Deletes a snapshot. Sandboxes that started from it keep running. Calling it again changes nothing.
+      responses:
+        "204":
+          description: The snapshot is deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/SnapshotNotFound"
+  /v1/sandboxes/{id}/exec:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    post:
+      operationId: runCommand
+      tags:
+        - Commands
+      summary: Run a command
+      description: Runs a command in `bash` and answers with its result. With `detach`, it answers with an `execId` as soon as the command has started.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunCommand"
+            example:
+              command: python3 -c "print(6 * 7)"
+      responses:
+        "200":
+          description: The command ended. A failed command answers 200 too.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+        "202":
+          description: The detached command started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - execId
+                properties:
+                  execId:
+                    $ref: "#/components/schemas/ExecId"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/execs/{execId}:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+      - $ref: "#/components/parameters/ExecId"
+    get:
+      operationId: getCommand
+      tags:
+        - Commands
+      summary: Check a detached command
+      description: Returns the status of a detached command and the last 64 KiB of each output stream.
+      responses:
+        "200":
+          description: The command.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Command"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/execs/{execId}/stream:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+      - $ref: "#/components/parameters/ExecId"
+    get:
+      operationId: streamCommand
+      tags:
+        - Commands
+      summary: Follow a detached command
+      description: Sends all the output of a detached command as server-sent events, from its start until it ends. See [Follow the output live](/guides/commands#follow-the-output-live).
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          description: Continue after this event. Send the last `id` you saw.
+          schema:
+            type: string
+            pattern: ^\d{1,15}-\d{1,15}$
+      responses:
+        "200":
+          description: "`stdout` and `stderr` events with a `text` field, then one `end` event with the command's `execId`, `status` and `exitCode`."
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                id: 9-0
+                event: stdout
+                data: {"text":"> test\n\n"}
+
+                event: end
+                data: {"execId":"exec_1b2c3d4e5f60718293a4b5c6","status":"exited","exitCode":0}
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/execs/{execId}/kill:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+      - $ref: "#/components/parameters/ExecId"
+    post:
+      operationId: stopCommand
+      tags:
+        - Commands
+      summary: Stop a detached command
+      description: Sends a signal to a detached command and the processes it started, then waits up to two seconds for it to end. The sandbox keeps running.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                signal:
+                  type: string
+                  enum:
+                    - SIGTERM
+                    - SIGINT
+                    - SIGKILL
+                  default: SIGTERM
+                  description: The signal to send.
+      responses:
+        "200":
+          description: The command after the signal. One that handles it can still be `running`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Command"
+              example:
+                execId: exec_1b2c3d4e5f60718293a4b5c6
+                status: exited
+                exitCode: 143
+                stdout: |
+                  > test
+                stderr: ""
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/files:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+      - $ref: "#/components/parameters/FilePath"
+    put:
+      operationId: uploadFile
+      tags:
+        - Files
+      summary: Upload a file
+      description: Writes the request body to a file, creating its folder. The file changes only when the whole upload has arrived.
+      x-codeSamples:
+        - lang: bash
+          label: cURL
+          source: |-
+            curl -T app.py \
+              "https://api.crablet.dev/v1/sandboxes/$SANDBOX_ID/files?path=/workspace/app.py" \
+              -H "Authorization: Bearer $CRABLET_API_KEY"
+      requestBody:
+        required: true
+        description: The file, up to 100,000,000 bytes.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The file is written.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - path
+                  - size
+                properties:
+                  path:
+                    type: string
+                    description: Where the file is.
+                    examples:
+                      - /workspace/app.py
+                  size:
+                    type: integer
+                    description: Its size in bytes.
+                    examples:
+                      - 1204
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "413":
+          description: The file is too large.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: file_too_large
+                  message: A file can be at most 100000000 bytes
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+    get:
+      operationId: downloadFile
+      tags:
+        - Files
+      summary: Download a file
+      description: Returns the contents of a file. There is no size limit.
+      x-codeSamples:
+        - lang: bash
+          label: cURL
+          source: |-
+            curl "https://api.crablet.dev/v1/sandboxes/$SANDBOX_ID/files?path=/workspace/report.pdf" \
+              -H "Authorization: Bearer $CRABLET_API_KEY" \
+              -o report.pdf
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/previews:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    post:
+      operationId: openPreview
+      tags:
+        - Previews
+      summary: Open a preview URL
+      description: Gives a port in the sandbox a URL that a browser can open. If the port already has one, the URL stays the same and `access` changes who can open it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - port
+              properties:
+                port:
+                  type: integer
+                  minimum: 1
+                  maximum: 65535
+                  description: The port your server listens on. It must listen on 0.0.0.0.
+                  examples:
+                    - 3000
+                access:
+                  type: string
+                  enum:
+                    - workspace
+                    - link
+                  description: "Who can open the URL: signed-in members of your workspace, or anyone who has the link. A new preview is `workspace` when you leave this out, and an open one stays as it is."
+      responses:
+        "201":
+          description: The preview is open.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Preview"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+    get:
+      operationId: listPreviews
+      tags:
+        - Previews
+      summary: List preview URLs
+      description: Returns the sandbox's open previews, lowest port first.
+      responses:
+        "200":
+          description: The open previews.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - previews
+                properties:
+                  previews:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Preview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/previews/{port}:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+      - name: port
+        in: path
+        required: true
+        description: The preview's port.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          examples:
+            - 3000
+    delete:
+      operationId: closePreview
+      tags:
+        - Previews
+      summary: Close a preview URL
+      description: The URL stops working at once, and open WebSockets end. The server in the sandbox keeps running. Opening the port again makes a new URL.
+      responses:
+        "204":
+          description: The preview is closed, or there was none.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/usage:
+    get:
+      operationId: getUsage
+      tags:
+        - Usage
+      summary: Get this month's usage
+      description: Adds up what the workspace's sandboxes used since the start of this calendar month (UTC), and lists them 25 to a page, the most compute first. A sandbox counts for all of its vCPU, memory and disk from its creation until it stopped.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+      responses:
+        "200":
+          description: Totals for the month, and one page of sandboxes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: A workspace API key, such as `crb_...`.
+  parameters:
+    SandboxId:
+      name: id
+      in: path
+      required: true
+      description: The sandbox's ID.
+      schema:
+        type: string
+        examples:
+          - sbx_7f3a9c2e41b85d06a1f4e93b
+    ExecId:
+      name: execId
+      in: path
+      required: true
+      description: The detached command's ID.
+      schema:
+        type: string
+        examples:
+          - exec_1b2c3d4e5f60718293a4b5c6
+    SnapshotId:
+      name: id
+      in: path
+      required: true
+      description: The snapshot's ID.
+      schema:
+        type: string
+        examples:
+          - snap_5e2d8b1f04c7a96e3d5b7f12
+    FilePath:
+      name: path
+      in: query
+      required: true
+      description: The file's absolute path in the sandbox.
+      schema:
+        type: string
+        examples:
+          - /workspace/app.py
+    Page:
+      name: page
+      in: query
+      description: Which page, from 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+  responses:
+    InvalidRequest:
+      description: A field or parameter is missing or wrong.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: invalid_request
+              message: "size must be one of: small, medium, large"
+    Unauthorized:
+      description: There is no API key, or it isn't valid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: unauthorized
+              message: "Send a workspace API key as: Authorization: Bearer <key>, or sign in"
+    Forbidden:
+      description: The sandbox runs a CI job, so only that job can use it.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: forbidden
+              message: Sandbox sbx_7f3a9c2e41b85d06a1f4e93b runs a CI job, so only that job can use it
+    NotFound:
+      description: There is no such sandbox, command or file in this workspace.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: not_found
+              message: No sandbox with ID sbx_7f3a9c2e41b85d06a1f4e93b
+    NotRunning:
+      description: The sandbox is still starting, or has stopped.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: sandbox_not_running
+              message: Sandbox sbx_7f3a9c2e41b85d06a1f4e93b is stopped
+    LimitReached:
+      description: The workspace has as many live sandboxes as it may.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: sandbox_limit_reached
+              message: A workspace can have at most 3 live sandboxes. Pause or delete one, or wait for one to end.
+    SnapshotNotFound:
+      description: There is no such snapshot in this workspace.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: not_found
+              message: No snapshot with ID snap_5e2d8b1f04c7a96e3d5b7f12
+    SnapshotLimitReached:
+      description: The workspace has as many snapshots and paused sandboxes as it may.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: snapshot_limit_reached
+              message: A workspace can keep at most 20 snapshots and paused sandboxes together. Delete one first.
+    AnyLimitReached:
+      description: The workspace has as many live sandboxes as it may, or no room to keep another snapshot or paused sandbox.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            live:
+              summary: Live sandboxes
+              value:
+                error:
+                  code: sandbox_limit_reached
+                  message: A workspace can have at most 3 live sandboxes. Pause or delete one, or wait for one to end.
+            kept:
+              summary: Snapshots and paused sandboxes
+              value:
+                error:
+                  code: snapshot_limit_reached
+                  message: A workspace can keep at most 20 snapshots and paused sandboxes together. Delete one first.
+    ProviderError:
+      description: The sandbox couldn't start or didn't answer. Try again.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: provider_error
+              message: Could not start the sandbox. Try again.
+  schemas:
+    CreateSandbox:
+      type: object
+      properties:
+        image:
+          type: string
+          enum:
+            - base
+            - ci
+          description: What the sandbox starts with. Required, unless you send `snapshotId`. See [Images](/guides/sandboxes#images).
+        snapshotId:
+          type:
+            - string
+            - "null"
+          description: Start from this snapshot's files instead of an image. See [Snapshots](/guides/snapshots).
+        size:
+          type: string
+          enum:
+            - small
+            - medium
+            - large
+          description: How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. See [Sizes](/guides/sandboxes#sizes).
+        idleTimeoutSeconds:
+          type: integer
+          minimum: 60
+          maximum: 3600
+          description: How long nobody uses the sandbox before it pauses, 600 by default. See [Pausing when idle](/guides/sandboxes#pausing-when-idle). Not for the `ci` image.
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          description: "Gives the sandbox a deadline: it is deleted this long after its creation, and doesn't pause when idle. Not together with `idleTimeoutSeconds`. The `ci` image always has one, 600 by default."
+        name:
+          type:
+            - string
+            - "null"
+          maxLength: 100
+          description: For telling sandboxes apart. It doesn't have to be unique.
+        network:
+          anyOf:
+            - $ref: "#/components/schemas/Network"
+            - type: "null"
+          description: Which hosts the sandbox can reach, and which secrets are added to its requests. Left out, it can reach the whole Internet.
+    Network:
+      type: object
+      additionalProperties: false
+      properties:
+        allowedHosts:
+          type:
+            - array
+            - "null"
+          maxItems: 100
+          description: The only hosts the sandbox can reach, besides the ones with a secret. `*.example.com` covers every name under `example.com`. Left out, every host is open.
+          items:
+            type: string
+            examples:
+              - registry.npmjs.org
+        secrets:
+          type: array
+          maxItems: 20
+          description: Headers to add to the sandbox's HTTPS requests on their way out.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - host
+              - header
+              - value
+            properties:
+              host:
+                type: string
+                description: The exact host whose requests get the header.
+                examples:
+                  - api.github.com
+              header:
+                type: string
+                description: The header's name.
+                examples:
+                  - Authorization
+              value:
+                type: string
+                maxLength: 8192
+                writeOnly: true
+                description: The header's value. It is never returned.
+                examples:
+                  - Bearer ghp_...
+    NetworkRules:
+      type: object
+      required:
+        - allowedHosts
+        - secrets
+      description: The sandbox's network rules, without the secrets' values.
+      properties:
+        allowedHosts:
+          type:
+            - array
+            - "null"
+          description: The hosts it can reach. `null` means every host.
+          items:
+            type: string
+        secrets:
+          type: array
+          description: Which headers are added, and for which host.
+          items:
+            type: object
+            required:
+              - host
+              - header
+            properties:
+              host:
+                type: string
+              header:
+                type: string
+    Sandbox:
+      type: object
+      required:
+        - id
+        - name
+        - workspaceId
+        - image
+        - size
+        - status
+        - timeoutSeconds
+        - idleTimeoutSeconds
+        - createdAt
+        - expiresAt
+        - pausedAt
+        - stoppedAt
+        - stopReason
+        - managedBy
+        - snapshotId
+        - network
+      properties:
+        id:
+          type: string
+          description: The sandbox's ID.
+        name:
+          type:
+            - string
+            - "null"
+          description: The name you gave it.
+        workspaceId:
+          type:
+            - string
+            - "null"
+          description: The workspace it belongs to.
+        image:
+          type: string
+          enum:
+            - base
+            - ci
+          description: What it started with.
+        size:
+          type: string
+          enum:
+            - small
+            - medium
+            - large
+          description: How much vCPU, memory and disk it has.
+        status:
+          type: string
+          enum:
+            - creating
+            - running
+            - pausing
+            - paused
+            - resuming
+            - stopping
+            - stopped
+          description: You can use it while it is `running` or `paused`. Using a paused one resumes it.
+        timeoutSeconds:
+          type:
+            - integer
+            - "null"
+          description: How long it may live, from its creation or its last resume. `null` if it pauses when idle.
+        idleTimeoutSeconds:
+          type:
+            - integer
+            - "null"
+          description: How long nobody uses it before it pauses. `null` if it has a deadline.
+        createdAt:
+          type: string
+          format: date-time
+          description: When you created it.
+        expiresAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it is deleted with its files, unless you delete it earlier. `null` while it runs without a deadline.
+        pausedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it was paused. `null` unless it is `paused`.
+        stoppedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it stopped.
+        stopReason:
+          type:
+            - string
+            - "null"
+          enum:
+            - deleted
+            - expired
+            - create_failed
+            - lost
+            - null
+          description: Why it stopped, or is stopping.
+        managedBy:
+          type:
+            - string
+            - "null"
+          enum:
+            - ci
+            - null
+          description: "`ci` for a sandbox that runs a GitHub Actions job. You can delete it but not use it."
+        snapshotId:
+          type:
+            - string
+            - "null"
+          description: The snapshot it started from.
+        network:
+          anyOf:
+            - $ref: "#/components/schemas/NetworkRules"
+            - type: "null"
+          description: Its network rules. `null` means full Internet access and no secrets.
+      example:
+        id: sbx_7f3a9c2e41b85d06a1f4e93b
+        name: Fix the login test
+        workspaceId: org_04be1d7a92c3f5806e1b2d47
+        image: base
+        size: small
+        status: running
+        timeoutSeconds: null
+        idleTimeoutSeconds: 600
+        createdAt: 2026-12-28T09:00:00.000Z
+        expiresAt: null
+        pausedAt: null
+        stoppedAt: null
+        stopReason: null
+        managedBy: null
+        snapshotId: null
+        network: null
+    Snapshot:
+      type: object
+      required:
+        - id
+        - name
+        - sandboxId
+        - contents
+        - image
+        - size
+        - sizeBytes
+        - createdAt
+        - expiresAt
+      properties:
+        id:
+          type: string
+          description: The snapshot's ID.
+        name:
+          type:
+            - string
+            - "null"
+          description: The name you gave it.
+        sandboxId:
+          type: string
+          description: The sandbox it was taken of.
+        contents:
+          type: string
+          enum:
+            - files
+          description: What it holds. Processes and memory are not saved.
+        image:
+          type: string
+          enum:
+            - base
+          description: The image of the sandbox it was taken of.
+        size:
+          type: string
+          enum:
+            - small
+            - medium
+            - large
+          description: The smallest size a sandbox from it can have.
+        sizeBytes:
+          type: integer
+          description: How much it holds, in bytes.
+        createdAt:
+          type: string
+          format: date-time
+          description: When you took it.
+        expiresAt:
+          type: string
+          format: date-time
+          description: "When it is deleted: 30 days after you took it or last started a sandbox from it."
+      example:
+        id: snap_5e2d8b1f04c7a96e3d5b7f12
+        name: Dependencies installed
+        sandboxId: sbx_7f3a9c2e41b85d06a1f4e93b
+        contents: files
+        image: base
+        size: small
+        sizeBytes: 524302425
+        createdAt: 2026-12-28T09:05:00.000Z
+        expiresAt: 2027-01-27T09:05:00.000Z
+    SnapshotList:
+      type: object
+      required:
+        - snapshots
+        - pageSize
+        - total
+      properties:
+        snapshots:
+          type: array
+          items:
+            $ref: "#/components/schemas/Snapshot"
+        pageSize:
+          type: integer
+          description: How many snapshots a page has at most.
+          examples:
+            - 25
+        total:
+          type: integer
+          description: How many snapshots there are on all pages.
+          examples:
+            - 4
+    SandboxList:
+      type: object
+      required:
+        - sandboxes
+        - pageSize
+        - total
+        - live
+        - liveLimit
+      properties:
+        sandboxes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Sandbox"
+        pageSize:
+          type: integer
+          description: How many sandboxes a page has at most.
+          examples:
+            - 25
+        total:
+          type: integer
+          description: How many sandboxes there are on all pages.
+          examples:
+            - 132
+        live:
+          type: integer
+          description: How many are live, which is all but the paused and stopped ones.
+          examples:
+            - 2
+        liveLimit:
+          type: integer
+          description: How many may be live at once in this workspace.
+          examples:
+            - 3
+    RunCommand:
+      type: object
+      required:
+        - command
+      properties:
+        command:
+          type: string
+          description: What to run in `bash`. At most 64 KiB.
+        cwd:
+          type: string
+          default: /workspace
+          description: The folder to run it in. An absolute path that exists.
+        env:
+          type: object
+          additionalProperties:
+            type: string
+          description: Environment variables for this command. At most 64 KiB in total.
+        detach:
+          type: boolean
+          default: false
+          description: Start the command and answer right away with an `execId`.
+    CommandResult:
+      type: object
+      required:
+        - exitCode
+        - stdout
+        - stderr
+      properties:
+        exitCode:
+          type: integer
+          description: 0 usually means that the command succeeded.
+          examples:
+            - 0
+        stdout:
+          type: string
+          description: The last 1 MiB of its standard output.
+          examples:
+            - |
+              42
+        stderr:
+          type: string
+          description: The last 1 MiB of its standard error.
+          examples:
+            - ""
+    ExecId:
+      type: string
+      description: The detached command's ID.
+      examples:
+        - exec_1b2c3d4e5f60718293a4b5c6
+    Command:
+      type: object
+      required:
+        - execId
+        - status
+        - exitCode
+        - stdout
+        - stderr
+      properties:
+        execId:
+          $ref: "#/components/schemas/ExecId"
+        status:
+          type: string
+          enum:
+            - running
+            - exited
+            - lost
+          description: "`lost` means that nobody saw it end, for example because the sandbox stopped or was paused first."
+        exitCode:
+          type:
+            - integer
+            - "null"
+          description: Set when `status` is `exited`.
+        stdout:
+          type: string
+          description: The last 64 KiB of its standard output. Empty once the sandbox stopped or was paused.
+        stderr:
+          type: string
+          description: The last 64 KiB of its standard error. Empty once the sandbox stopped or was paused.
+      example:
+        execId: exec_1b2c3d4e5f60718293a4b5c6
+        status: running
+        exitCode: null
+        stdout: |
+          > test
+        stderr: ""
+    Preview:
+      type: object
+      required:
+        - port
+        - access
+        - ownerId
+        - url
+      properties:
+        port:
+          type: integer
+          description: The port in the sandbox.
+        access:
+          type: string
+          enum:
+            - private
+            - workspace
+            - link
+          description: "Who can open it: one person (chosen in the dashboard), signed-in members of the workspace, or anyone who has the link."
+        ownerId:
+          type:
+            - string
+            - "null"
+          description: The user a `private` preview is for.
+        url:
+          type: string
+          format: uri
+          description: Where to open it, until it is closed or the sandbox stops.
+      example:
+        port: 3000
+        access: workspace
+        ownerId: null
+        url: https://3000-7f3a9c2e41b85d06a1f4e93b-c81d5e07b2f649a3de10758c.crablet.net
+    Usage:
+      type: object
+      required:
+        - since
+        - vcpuSeconds
+        - memoryGbSeconds
+        - storageGbSeconds
+        - egressBytes
+        - starts
+        - sandboxes
+        - pageSize
+        - total
+      properties:
+        since:
+          type: string
+          format: date-time
+          description: The start of this calendar month (UTC).
+        vcpuSeconds:
+          type: number
+          description: vCPUs times seconds.
+        memoryGbSeconds:
+          type: number
+          description: Gigabytes of memory times seconds.
+        storageGbSeconds:
+          type: number
+          description: Gigabytes of disk times seconds.
+        egressBytes:
+          type:
+            - integer
+            - "null"
+          description: Bytes sent to the Internet, about 15 minutes behind. `null` until it has been measured.
+        starts:
+          type: integer
+          description: How many sandboxes started.
+        sandboxes:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - name
+              - vcpuSeconds
+              - memoryGbSeconds
+            properties:
+              id:
+                type: string
+              name:
+                type:
+                  - string
+                  - "null"
+              vcpuSeconds:
+                type: number
+              memoryGbSeconds:
+                type: number
+        pageSize:
+          type: integer
+          description: How many sandboxes a page has at most.
+        total:
+          type: integer
+          description: How many sandboxes there are on all pages.
+      example:
+        since: 2026-12-01T00:00:00.000Z
+        vcpuSeconds: 1160
+        memoryGbSeconds: 2320
+        storageGbSeconds: 5800
+        egressBytes: 2289105172
+        starts: 2
+        sandboxes:
+          - id: sbx_7f3a9c2e41b85d06a1f4e93b
+            name: Fix the login test
+            vcpuSeconds: 960
+            memoryGbSeconds: 1920
+        pageSize: 25
+        total: 2
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              enum:
+                - invalid_request
+                - unauthorized
+                - forbidden
+                - not_found
+                - sandbox_not_running
+                - sandbox_not_paused
+                - file_too_large
+                - sandbox_limit_reached
+                - snapshot_limit_reached
+                - internal_error
+                - provider_error
+              description: What went wrong, for your program.
+            message:
+              type: string
+              description: What went wrong, for people. It can change.

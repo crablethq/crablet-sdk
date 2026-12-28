@@ -1,0 +1,56 @@
+name: Publish
+
+# Publishes the versions that npm and PyPI don't have yet, when a GitHub release
+# is published. Both registries trust this workflow, so there are no tokens.
+# npm needs a package's first version to be published by hand.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.23.4
+          registry-url: https://registry.npmjs.org
+      - run: npm install --global npm@12.2.3
+      - run: pnpm install --frozen-lockfile
+      # The command line depends on the SDK, so the SDK goes first.
+      - run: |
+          for folder in packages/sdk packages/cli; do
+            package=$(node -p "const p = require('./$folder/package.json'); p.name + '@' + p.version")
+            if [ -n "$(npm view "$package" version 2>/dev/null)" ]; then
+              echo "npm has $package"
+              continue
+            fi
+            (cd "$folder" && pnpm run build && pnpm pack --out package.tgz)
+            npm publish "./$folder/package.tgz" --access public
+          done
+
+  pypi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.11.32
+      - run: uv build --out-dir dist
+        working-directory: packages/python
+      - run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ packages/python/dist/*

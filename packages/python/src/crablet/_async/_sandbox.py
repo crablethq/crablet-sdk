@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from types import TracebackType
+from urllib.parse import quote
+
+from .._errors import CommandLostError, CommandTimeoutError, CrabletError
+from .._io_async import After, finish, sleep
+from .._types import CommandResult, SandboxInfo, SandboxStatus, SnapshotInfo, parse
+from ._command import AsyncCommand
+from ._files import AsyncFiles
+from ._http import AsyncHttp
+from ._previews import AsyncPreviews
+from ._terminal import AsyncTerminal, open_terminal
+
+POLL = 1.0
+
+
+class AsyncSandboxRef:
+    """A sandbox by its ID: everything you can do with one, without asking the
+    API about it first."""
+
+    def __init__(self, http: AsyncHttp, id: str) -> None:
+        """Use ``crablet.sandbox(id)``."""
+        self.id = id
+        self.files = AsyncFiles(http, id)
+        self.previews = AsyncPreviews(http, id)
+        self._http = http
+        self._path = f"/sandboxes/{quote(id, safe='')}"
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(id={self.id!r})"
+
+    async def get(self) -> SandboxInfo:
+        """What the API says about it now."""
+        return self._updated(await self._http.json("GET", self._path))
+
+    async def run(
+        self,
+        command: str,
+        *,
+        cwd: str | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
+        on_stdout: Callable[[str], object] | None = None,
+        on_stderr: Callable[[str], object] | None = None,
+    ) -> CommandResult:
+        """Runs a command in ``bash``, waits for it, and gives its exit code and
+        all its output. A command that fails doesn't raise: check ``exit_code``.
+        For output too big for memory, use ``start()`` and ``stream()``.
+
+        After ``timeout`` seconds the command is stopped, and this raises
+        ``CommandTimeoutError``.
+        """
+        started = await finish(self.start(command, cwd=cwd, env=env), AsyncCommand._abandon)
+        result: CommandResult | CommandLostError
+        try:
+            async with After(timeout, started._abandon) as timer:
+                result = await started._wait(on_stdout, on_stderr, timer.overdue)
+        except CommandLostError as error:
+            if not timer.fired:
+                raise
+            result = error
+        except Exception:
+            raise
+        except BaseException:
+            # Ctrl-C, or a cancelled task.
+            await started._abandon()
+            raise
+        if timer.fired or isinstance(result, CommandLostError):
+            raise CommandTimeoutError(
+                f"Command {started.id} took longer than {timeout} seconds",
+                started.id,
+                result.stdout,
+                result.stderr,
+            )
+        return result
+
+    async def start(
+        self,
+        command: str,
+        *,
+        cwd: str | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> AsyncCommand:
+        """Starts a command that keeps running, and doesn't wait for it."""
+        answer = await self._http.json(
+            "POST",
+            f"{self._path}/exec",
+            json={"command": command, "cwd": cwd, "env": env, "detach": True},
+        )
+        return self.command(answer["execId"])
+
+    def command(self, id: str) -> AsyncCommand:
+        """A command that was started before, by its ID."""
+        return AsyncCommand(self._http, self.id, id)
+
+    async def open_terminal(self, *, cols: int = 80, rows: int = 24) -> AsyncTerminal:
+        """Connects to the sandbox's interactive shell. Needs
+        ``pip install 'crablet[terminal]'``."""
+        return await open_terminal(self._http, self.id, cols, rows)
+
+    async def snapshot(self, *, name: str | None = None) -> SnapshotInfo:
+        """Saves its files. It keeps running. Start others from them with
+        ``crablet.sandboxes.create(snapshot_id=...)``."""
+        return parse(
+            SnapshotInfo,
+            await self._http.json("POST", f"{self._path}/snapshots", json={"name": name}),
+        )
+
+    async def pause(self) -> SandboxInfo:
+        """Saves its files and stops it, and returns when it is paused. Its
+        commands end. Using it within 30 days resumes it."""
+        answer = await self._http.json("POST", f"{self._path}/pause", repeatable=True)
+        return await self._settle(self._updated(answer), "pausing", "paused")
+
+    async def resume(
+        self,
+        *,
+        idle_timeout_seconds: int | None = None,
+        timeout_seconds: int | None = None,
+    ) -> SandboxInfo:
+        """Starts it again from its files, and returns when it is running. Using
+        it does this too, so call it to have it ready, or to change its timeout.
+
+        :param idle_timeout_seconds: How long nobody uses it before it pauses, from
+            60 to 3600. Without this and ``timeout_seconds``, it keeps what it had.
+        :param timeout_seconds: Deletes it this long from now instead, from 1 to
+            3600.
+        """
+        answer = await self._http.json(
+            "POST",
+            f"{self._path}/resume",
+            json={"idleTimeoutSeconds": idle_timeout_seconds, "timeoutSeconds": timeout_seconds},
+            repeatable=True,
+        )
+        return await self._settle(self._updated(answer), "resuming", "running")
+
+    async def delete(self) -> SandboxInfo:
+        """Stops it and deletes everything in it. The answer can still be
+        ``stopping``; it stops without your help. Deleting it again does no harm."""
+        return self._updated(await self._http.json("DELETE", self._path))
+
+    async def _settle(
+        self, info: SandboxInfo, during: SandboxStatus, after: SandboxStatus
+    ) -> SandboxInfo:
+        while info.status == during:
+            await sleep(POLL)
+            info = await self.get()
+        if info.status != after:
+            raise CrabletError(f"Sandbox {self.id} is {info.status} instead of {after}")
+        return info
+
+    def _updated(self, answer: Mapping[str, object]) -> SandboxInfo:
+        return parse(SandboxInfo, answer)
+
+
+class AsyncSandbox(AsyncSandboxRef):
+    """A sandbox, with what the API last said about it. As a context manager, it
+    is deleted at the end of the block."""
+
+    def __init__(self, http: AsyncHttp, info: SandboxInfo) -> None:
+        """Use ``crablet.sandboxes.create()`` or ``crablet.sandboxes.get()``."""
+        super().__init__(http, info.id)
+        #: As of its creation, or your last ``get()``, ``pause()``, ``resume()``
+        #: or ``delete()``. It doesn't change by itself.
+        self.info = info
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.info!r})"
+
+    def _updated(self, answer: Mapping[str, object]) -> SandboxInfo:
+        self.info = super()._updated(answer)
+        return self.info
+
+    async def __aenter__(self) -> AsyncSandbox:
+        return self
+
+    async def __aexit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        await self.delete()

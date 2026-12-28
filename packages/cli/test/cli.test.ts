@@ -1,0 +1,465 @@
+import { execFileSync, spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { text } from "node:stream/consumers"
+import { beforeEach, describe, expect, onTestFinished, test } from "vitest"
+
+import { API_KEY, FakeApi } from "./api.ts"
+
+const MAIN = path.resolve(import.meta.dirname, "../src/main.ts")
+
+let api: FakeApi
+/** An empty folder here, for files and for the saved key. */
+let here: string
+
+beforeEach(async () => {
+  api = await new FakeApi().listen()
+  here = await mkdtemp(path.join(os.tmpdir(), "crablet-here-"))
+  onTestFinished(() => rm(here, { recursive: true }))
+})
+
+interface Options {
+  /** Null leaves it open. */
+  stdin?: string | null
+  env?: Record<string, string | undefined>
+}
+
+/** Starts the CLI, signed in unless `env` says otherwise. */
+function spawnCli(args: string[], { stdin = "", env }: Options = {}) {
+  const child = spawn(process.execPath, [MAIN, ...args], {
+    cwd: here,
+    env: {
+      PATH: process.env.PATH,
+      XDG_CONFIG_HOME: path.join(here, "config"),
+      CRABLET_API_URL: api.url,
+      CRABLET_API_KEY: API_KEY,
+      ...env,
+    },
+  })
+  // It may end without reading it.
+  child.stdin.on("error", () => {})
+  if (stdin !== null) child.stdin.end(stdin)
+  const ended = new Promise<number | null>((resolve) =>
+    child.on("close", resolve)
+  )
+  return { child, ended }
+}
+
+/** Starts the CLI, and collects what it prints. */
+function start(args: string[], options?: Options) {
+  const { child, ended } = spawnCli(args, options)
+  const output = Promise.all([text(child.stdout), text(child.stderr), ended])
+  return {
+    child,
+    /** Resolves at the first output, when the command surely runs. */
+    ready: new Promise((resolve) => child.stdout.once("data", resolve)),
+    done: output.then(([stdout, stderr, exitCode]) => ({
+      exitCode,
+      stdout,
+      stderr,
+    })),
+  }
+}
+
+const crablet = (args: string[], options?: Options) => start(args, options).done
+
+/** Waits for a request, so a signal arrives at the right moment. */
+const requested = (request: RegExp) =>
+  expect
+    .poll(() => api.requests.some((line) => request.test(line)), {
+      timeout: 10_000,
+      interval: 20,
+    })
+    .toBe(true)
+
+const statuses = () => api.sandboxes.map(({ status }) => status)
+
+describe("run", () => {
+  test("prints the output, ends with the exit code and deletes the sandbox", async () => {
+    expect(await crablet(["run", "echo out; echo err >&2; exit 3"])).toEqual({
+      exitCode: 3,
+      stdout: "out\n",
+      stderr: "err\n",
+    })
+    expect(api.sandboxes).toMatchObject([
+      { status: "stopped", input: { timeoutSeconds: 600 } },
+    ])
+  })
+
+  test("takes the sandbox's options, and leaves the command's alone", async () => {
+    const { stdout } = await crablet(
+      [
+        ...["run", "--size", "medium", "--timeout", "5m", "--name", "tests"],
+        ...["--allow-host", "a.example", "--allow-host", "*.b.example"],
+        ...["--secret", "api.example.com=TOKEN", "-e", "TOKEN", "-e", "A=1"],
+        ...["echo", "--size", "a  b"],
+      ],
+      { env: { TOKEN: "t0ken" } }
+    )
+    expect(stdout).toBe("--size a  b\n")
+    expect(api.sandboxes[0]!.input).toEqual({
+      image: "base",
+      size: "medium",
+      timeoutSeconds: 300,
+      name: "tests",
+      network: {
+        allowedHosts: ["a.example", "*.b.example"],
+        secrets: [
+          {
+            host: "api.example.com",
+            header: "Authorization",
+            value: "Bearer t0ken",
+          },
+        ],
+      },
+    })
+    expect(api.commands[0]!.env).toEqual({ TOKEN: "t0ken", A: "1" })
+  })
+
+  test("--json prints one object, and still ends with the exit code", async () => {
+    const { exitCode, stdout, stderr } = await crablet([
+      "run",
+      "--json",
+      "echo out; echo err >&2; exit 4",
+    ])
+    expect(exitCode).toBe(4)
+    expect(stderr).toBe("")
+    expect(JSON.parse(stdout)).toEqual({
+      sandboxId: api.sandboxes[0]!.id,
+      exitCode: 4,
+      stdout: "out\n",
+      stderr: "err\n",
+    })
+  })
+
+  test("--keep leaves the sandbox, and says which one", async () => {
+    const { stderr } = await crablet(["run", "--keep", "true"])
+    expect(statuses()).toEqual(["running"])
+    expect(stderr).toContain(`Kept ${api.sandboxes[0]!.id}`)
+  })
+
+  test("--upload copies a folder, without what git ignores", async () => {
+    execFileSync("git", ["init", "-q", here])
+    await writeFile(path.join(here, ".gitignore"), "ignored\n")
+    await writeFile(path.join(here, "ignored"), "")
+    await writeFile(path.join(here, "it's here"), "")
+    const { stdout } = await crablet([
+      ...["run", "--upload", ".", "--gitignore", "ls -A"],
+    ])
+    expect(stdout).toBe(".gitignore\nit's here\n")
+  })
+
+  test("Ctrl-C goes to the command first", async () => {
+    const { child, ready, done } = start([
+      "run",
+      "trap 'echo cleaned up; exit 5' INT; echo ready; while :; do sleep 0.05; done",
+    ])
+    await ready
+    child.kill("SIGINT")
+    expect(await done).toMatchObject({
+      exitCode: 5,
+      stdout: "ready\ncleaned up\n",
+    })
+    expect(statuses()).toEqual(["stopped"])
+  })
+
+  test("a second Ctrl-C deletes the sandbox", async () => {
+    const { child, ready, done } = start([
+      "run",
+      "trap '' INT; echo ready; while :; do sleep 0.05; done",
+    ])
+    await ready
+    child.kill("SIGINT")
+    await requested(/\/kill$/)
+    child.kill("SIGINT")
+    expect((await done).exitCode).toBe(130)
+    expect(statuses()).toEqual(["stopped"])
+  })
+
+  test("deletes a sandbox that was still starting when it was stopped", async () => {
+    api.createMs = 500
+    const { child, done } = start(["run", "echo never"])
+    await requested(/^POST/)
+    child.kill("SIGTERM")
+    expect(await done).toMatchObject({ exitCode: 143, stdout: "" })
+    expect(statuses()).toEqual(["stopped"])
+  })
+
+  test("deletes the sandbox when the reader leaves, as in run | head", async () => {
+    const { child, ended } = spawnCli([
+      "run",
+      "while sleep 0.05; do echo line; done",
+    ])
+    child.stdout.once("data", () => child.stdout.destroy())
+    expect(await ended).toBe(141)
+    expect(statuses()).toEqual(["stopped"])
+  })
+
+  test("says that the sandbox reached its timeout", async () => {
+    const { ready, done } = start(["run", "echo ready; sleep 30"])
+    await ready
+    api.expire(api.sandboxes[0]!)
+    expect(await done).toMatchObject({
+      exitCode: 125,
+      stderr: expect.stringContaining("reached its timeout"),
+    })
+  })
+
+  test("lets a sandbox that it keeps pause, instead of giving it an end", async () => {
+    const { stderr } = await crablet(["run", "--keep", "true"])
+    expect(stderr).toContain("pauses after 10m without use")
+    await crablet(["run", "--idle-timeout", "5m", "true"])
+    expect(api.sandboxes).toMatchObject([
+      { status: "running", input: { image: "base", size: "small" } },
+      { status: "stopped", input: { idleTimeoutSeconds: 300 } },
+    ])
+    for (const { input } of api.sandboxes)
+      expect(input).not.toHaveProperty("timeoutSeconds")
+  })
+
+  test("starts nothing when an option is wrong", async () => {
+    const results = await Promise.all(
+      [
+        ["--timeout", "soon", "ls"],
+        ["--timeout", "5m", "--idle-timeout", "5m", "ls"],
+        ["--size", "huge", "ls"],
+        ["--upload", "nowhere", "ls"],
+        ["-e", "NOT_SET", "ls"],
+        ["--no-internet", "--allow-host", "a.example", "ls"],
+        [],
+      ].map((args) => crablet(["run", ...args]))
+    )
+    expect(results.map(({ exitCode }) => exitCode)).toEqual(
+      results.map(() => 125)
+    )
+    expect(api.requests).toEqual([])
+  })
+})
+
+describe("exec", () => {
+  test("takes its options before or after the sandbox", async () => {
+    const { id } = api.add()
+    const command = ["sh", "-c", "echo $A $0", "-e"]
+    for (const args of [
+      [id, "-e", "A=1", "--", ...command],
+      ["-e", "A=1", id, ...command],
+    ])
+      expect(await crablet(["exec", ...args])).toEqual({
+        exitCode: 0,
+        stdout: "1 -e\n",
+        stderr: "",
+      })
+  })
+
+  test("--stdin gives the command what is on stdin", async () => {
+    const { id } = api.add()
+    const { stdout } = await crablet(["exec", id, "-i", "cat; exit"], {
+      stdin: "héllo\n",
+    })
+    expect(stdout).toBe("héllo\n")
+    expect(await readdir(api.path("/tmp"))).toEqual([])
+  })
+
+  test("--stdin can be stopped while it waits for more", async () => {
+    const { child, done } = start(["run", "-i", "cat"], { stdin: null })
+    await requested(/^POST/)
+    // Until the answer is there, and it reads.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    child.kill("SIGINT")
+    expect((await done).exitCode).toBe(130)
+    expect(statuses()).toEqual(["stopped"])
+  })
+
+  test("--detach prints an ID that logs --follow takes", async () => {
+    const { id } = api.add()
+    const { stdout } = await crablet(["exec", id, "-d", "echo late; exit 6"])
+    expect(stdout).toBe("exec_1\n")
+    expect(await crablet(["logs", "-f", id, "exec_1"])).toMatchObject({
+      exitCode: 6,
+      stdout: "late\n",
+    })
+  })
+
+  test("stops the command when it is stopped itself", async () => {
+    const { id } = api.add()
+    const { child, ready, done } = start(["exec", id, "echo ready; sleep 30"])
+    await ready
+    child.kill("SIGTERM")
+    expect((await done).exitCode).toBe(143)
+    expect(statuses()).toEqual(["running"])
+  })
+
+  test("fails with 125 when Crablet does", async () => {
+    expect(await crablet(["exec", "sbx_none", "ls"])).toMatchObject({
+      exitCode: 125,
+      stderr: expect.stringContaining("not_found"),
+    })
+  })
+})
+
+describe("cp", () => {
+  test("copies a folder there and back", async () => {
+    const { id } = api.add()
+    await mkdir(path.join(here, "app/bin"), { recursive: true })
+    await writeFile(path.join(here, "app/bin/run"), "#!/bin/sh\n")
+    await chmod(path.join(here, "app/bin/run"), 0o755)
+
+    // Into the folder that exists, and with its mode.
+    expect((await crablet(["cp", "app", `${id}:`])).exitCode).toBe(0)
+    const there = await stat(api.path("/workspace/app/bin/run"))
+    expect(there.mode & 0o777).toBe(0o755)
+
+    // What is in the folder. The one here stays as private as it was.
+    await mkdir(path.join(here, "private"), { mode: 0o700 })
+    await crablet(["cp", `${id}:app/.`, "private"])
+    expect(await readdir(path.join(here, "private"))).toEqual(["bin"])
+    expect((await stat(path.join(here, "private"))).mode & 0o777).toBe(0o700)
+
+    // Under a new name.
+    await crablet(["cp", `${id}:app`, "new"])
+    expect(await readdir(path.join(here, "new"))).toEqual(["bin"])
+    expect(await readdir(api.path("/tmp"))).toEqual([])
+  })
+
+  test("copies a file into a folder, or under a new name", async () => {
+    const { id } = api.add()
+    await writeFile(path.join(here, "a.txt"), "a")
+    await crablet(["cp", "a.txt", `${id}:`])
+    await crablet(["cp", "a.txt", `${id}:deep/b.txt`])
+    expect(await readFile(api.path("/workspace/a.txt"), "utf8")).toBe("a")
+    expect(await readFile(api.path("/workspace/deep/b.txt"), "utf8")).toBe("a")
+    await crablet(["cp", `${id}:deep/b.txt`, "."])
+    expect(await readFile(path.join(here, "b.txt"), "utf8")).toBe("a")
+  })
+
+  test("sends a big file in pieces", async () => {
+    const { id } = api.add()
+    const bytes = randomBytes(70 * 1024 * 1024)
+    await writeFile(path.join(here, "big"), bytes)
+    await crablet(["cp", "big", `${id}:big`])
+    expect(bytes.equals(await readFile(api.path("/workspace/big")))).toBe(true)
+    const uploads = api.requests.filter((line) => line.startsWith("PUT"))
+    expect(uploads).toHaveLength(3)
+    expect(await readdir(api.path("/tmp"))).toEqual([])
+  })
+
+  test("reads stdin and writes stdout", async () => {
+    const { id } = api.add()
+    await crablet(["cp", "-", `${id}:note`], { stdin: "héllo" })
+    expect((await crablet(["cp", `${id}:note`, "-"])).stdout).toBe("héllo")
+  })
+
+  test("says what is wrong", async () => {
+    const { id } = api.add()
+    for (const [from, to, message] of [
+      ["nowhere", `${id}:`, "There is no file nowhere"],
+      [`${id}:nowhere`, ".", "There is no /workspace/nowhere"],
+      ["a", "b", "has to be in a sandbox"],
+      [`${id}:a`, `${id}:b`, "has to be here"],
+    ] as const)
+      expect(await crablet(["cp", from, to])).toMatchObject({
+        exitCode: 1,
+        stderr: expect.stringContaining(message),
+      })
+  })
+})
+
+describe("the API key", () => {
+  const signedOut = { CRABLET_API_KEY: undefined }
+  const file = () => path.join(here, "config/crablet/config.json")
+
+  test("is saved for its owner only, and used", async () => {
+    const { exitCode, stdout, stderr } = await crablet(["login"], {
+      env: signedOut,
+      stdin: `${API_KEY}\n`,
+    })
+    expect(exitCode).toBe(0)
+    expect(stdout + stderr).not.toContain(API_KEY)
+    expect((await stat(file())).mode & 0o777).toBe(0o600)
+
+    const status = await crablet(["status", "--json"], { env: signedOut })
+    expect(JSON.parse(status.stdout)).toMatchObject({ apiKeyFrom: "login" })
+    expect(status.stdout).not.toContain(API_KEY)
+
+    expect((await crablet(["logout"], { env: signedOut })).exitCode).toBe(0)
+    await expect(stat(file())).rejects.toThrow("ENOENT")
+  })
+
+  test("is only sent to the API it was saved for", async () => {
+    await crablet(["login"], { env: signedOut, stdin: API_KEY })
+    const other = await new FakeApi().listen()
+    const { stderr } = await crablet(["list"], {
+      env: { ...signedOut, CRABLET_API_URL: other.url },
+    })
+    expect(stderr).toContain("You aren't signed in")
+    expect(other.requests).toEqual([])
+  })
+
+  test("isn't saved, or repeated, when it doesn't work", async () => {
+    const { exitCode, stdout, stderr } = await crablet(["login"], {
+      env: signedOut,
+      stdin: "crb_wrong",
+    })
+    expect(exitCode).toBe(1)
+    expect(stdout + stderr).not.toContain("crb_wrong")
+    await expect(stat(file())).rejects.toThrow("ENOENT")
+  })
+
+  test("has to go over https", async () => {
+    const { stderr } = await crablet(["list"], {
+      env: { CRABLET_API_URL: "http://api.example.com" },
+    })
+    expect(stderr).toContain("must start with https://")
+  })
+})
+
+test("create prints the ID alone, and sends no timeout of its own", async () => {
+  const { stdout, stderr } = await crablet(["create"])
+  expect(stdout).toBe(`${api.sandboxes[0]!.id}\n`)
+  expect(stderr).toBe("")
+  expect(api.sandboxes[0]!.input).toEqual({ image: "base", size: "small" })
+})
+
+test("list and get show sandboxes with and without a deadline", async () => {
+  const { id } = api.add()
+  api.add({ timeoutSeconds: 300 })
+  const { stdout: list } = await crablet(["list"])
+  expect(list).toMatch(/now +-\n.* now +in 5m\n$/)
+  const { stdout: get } = await crablet(["get", id])
+  expect(get).toMatch(/^Pauses: +after 10m without use$/m)
+})
+
+test("list stops at the first sandbox that stopped", async () => {
+  for (const status of ["running", "running", "paused"]) api.add({}, status)
+  for (let i = 0; i < 9; i++) api.add({}, "stopped")
+  const { stdout } = await crablet(["list", "--json"])
+  expect(JSON.parse(stdout)).toHaveLength(3)
+  expect(api.requests).toHaveLength(2)
+  const { stdout: all } = await crablet(["list", "--all", "--json"])
+  expect(JSON.parse(all)).toHaveLength(12)
+})
+
+test("delete goes on after one that fails", async () => {
+  const { id } = api.add()
+  const { exitCode, stderr } = await crablet(["delete", "sbx_none", id])
+  expect(exitCode).toBe(1)
+  expect(stderr).toContain("sbx_none: not_found")
+  expect(statuses()).toEqual(["stopped"])
+})
+
+test("a wrong command line ends with 2", async () => {
+  for (const args of [[], ["nope"], ["get"], ["list", "--nope"]])
+    expect((await crablet(args)).exitCode).toBe(2)
+  expect((await crablet(["--help"])).exitCode).toBe(0)
+})

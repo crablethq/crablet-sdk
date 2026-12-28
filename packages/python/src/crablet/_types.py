@@ -1,0 +1,217 @@
+"""The API's objects. Fields that the API adds later are ignored."""
+
+from __future__ import annotations
+
+import re
+import typing
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
+from datetime import datetime
+from functools import cache
+from types import NoneType, UnionType
+from typing import Any, Literal, TypeVar, Union
+
+SandboxImage = Literal["base", "ci"]
+SandboxSize = Literal["small", "medium", "large"]
+SandboxStatus = Literal[
+    "creating", "running", "pausing", "paused", "resuming", "stopping", "stopped"
+]
+Signal = Literal["SIGTERM", "SIGINT", "SIGKILL"]
+
+
+@dataclass(frozen=True)
+class Secret:
+    """Sets a header on every HTTPS request to exactly this host, on its way out
+    of the sandbox. Nothing in the sandbox can read the value."""
+
+    host: str
+    header: str
+    value: str
+
+    def __repr__(self) -> str:
+        return f"Secret(host={self.host!r}, header={self.header!r}, value=...)"
+
+
+@dataclass(frozen=True)
+class SecretRule:
+    host: str
+    header: str
+
+
+@dataclass(frozen=True)
+class NetworkRules:
+    """A sandbox's network rules, without the secrets' values."""
+
+    #: The hosts it can reach. None means every host.
+    allowed_hosts: list[str] | None
+    secrets: list[SecretRule]
+
+
+@dataclass(frozen=True)
+class SandboxInfo:
+    """A sandbox as the API describes it."""
+
+    id: str
+    name: str | None
+    workspace_id: str | None
+    image: SandboxImage
+    size: SandboxSize
+    #: You can use it while it is ``running`` or ``paused``. Using a paused one
+    #: resumes it.
+    status: SandboxStatus
+    #: How long it may live. None if it pauses when idle.
+    timeout_seconds: int | None
+    #: How long nobody uses it before it pauses. None if it has a deadline.
+    idle_timeout_seconds: int | None
+    created_at: datetime
+    #: When it is deleted with its files. None while it runs without a deadline.
+    expires_at: datetime | None
+    paused_at: datetime | None
+    stopped_at: datetime | None
+    stop_reason: Literal["deleted", "expired", "create_failed", "lost"] | None
+    #: ``ci`` for a sandbox that runs a GitHub Actions job.
+    managed_by: Literal["ci"] | None
+    snapshot_id: str | None
+    #: None means full Internet access and no secrets.
+    network: NetworkRules | None
+
+
+@dataclass(frozen=True)
+class SnapshotInfo:
+    """A snapshot: the files of a sandbox, without its processes."""
+
+    id: str
+    name: str | None
+    sandbox_id: str
+    contents: Literal["files"]
+    image: Literal["base"]
+    #: The smallest size a sandbox from it can have.
+    size: SandboxSize
+    size_bytes: int
+    created_at: datetime
+    #: 30 days after you took it or last started a sandbox from it.
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class SnapshotPage:
+    snapshots: list[SnapshotInfo]
+    page_size: int
+    #: On all pages.
+    total: int
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+
+
+@dataclass(frozen=True)
+class CommandInfo:
+    """A detached command now, with the last 64 KiB of each output stream."""
+
+    exec_id: str
+    #: ``lost``: nobody saw it end, so there is no exit code.
+    status: Literal["running", "exited", "lost"]
+    exit_code: int | None
+    stdout: str
+    stderr: str
+
+
+@dataclass(frozen=True)
+class CommandOutput:
+    """A piece of a command's output."""
+
+    type: Literal["stdout", "stderr"]
+    text: str
+    #: Pass it as ``after`` to continue behind this piece.
+    id: str
+
+
+@dataclass(frozen=True)
+class CommandEnd:
+    """How a command ended. Always the last event."""
+
+    status: Literal["exited", "lost"]
+    exit_code: int | None
+    type: Literal["end"] = "end"
+
+
+@dataclass(frozen=True)
+class WrittenFile:
+    path: str
+    size: int
+
+
+@dataclass(frozen=True)
+class Preview:
+    port: int
+    access: Literal["private", "workspace", "link"]
+    #: The user a ``private`` preview is for.
+    owner_id: str | None
+    url: str
+
+
+@dataclass(frozen=True)
+class SandboxUsage:
+    id: str
+    name: str | None
+    vcpu_seconds: float
+    memory_gb_seconds: float
+
+
+@dataclass(frozen=True)
+class Usage:
+    """What the workspace used this calendar month (UTC)."""
+
+    since: datetime
+    vcpu_seconds: float
+    memory_gb_seconds: float
+    storage_gb_seconds: float
+    #: Bytes sent to the Internet. None until it has been measured.
+    egress_bytes: int | None
+    starts: int
+    #: One page of sandboxes, the most compute first.
+    sandboxes: list[SandboxUsage]
+    page_size: int
+    total: int
+
+
+T = TypeVar("T")
+
+
+def camel(name: str) -> str:
+    return re.sub(r"_(\w)", lambda match: match[1].upper(), name)
+
+
+_hints = cache(typing.get_type_hints)
+
+
+def parse(cls: type[T], data: Mapping[str, Any]) -> T:
+    """Makes a dataclass from the API's JSON."""
+    hints = _hints(cls)  # type: ignore[arg-type]
+    return cls(
+        **{
+            field.name: _value(hints[field.name], data[camel(field.name)])
+            for field in fields(cls)  # type: ignore[arg-type]
+            if camel(field.name) in data
+        }
+    )
+
+
+def _value(hint: Any, value: Any) -> Any:
+    origin = typing.get_origin(hint)
+    if origin in (Union, UnionType):
+        if value is None:
+            return None
+        return _value(next(a for a in typing.get_args(hint) if a is not NoneType), value)
+    if origin is list:
+        return [_value(typing.get_args(hint)[0], item) for item in value]
+    if hint is datetime:
+        # Python 3.10 doesn't know the Z.
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if isinstance(hint, type) and hasattr(hint, "__dataclass_fields__"):
+        return parse(hint, value)
+    return value

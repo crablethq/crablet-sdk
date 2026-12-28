@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import io
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from server import (
+    SANDBOX,
+    SNAPSHOT,
+    Api,
+    answers,
+    raw,
+    sandbox,
+)
+
+from crablet import AsyncCrablet, CrabletError, NetworkRules, Secret, SecretRule
+
+pytestmark = pytest.mark.anyio
+
+
+def client(api: Api) -> AsyncCrablet:
+    return AsyncCrablet(api_key="crb_test", base_url=api.url)
+
+
+async def test_creates_and_deletes(api: Api) -> None:
+    api.expect(sandbox(name="Fix it"), sandbox(status="stopped", stopReason="deleted"))
+    async with client(api) as crablet:
+        async with await crablet.sandboxes.create(name="Fix it", timeout_seconds=900) as made:
+            assert made.info.name == "Fix it"
+            assert made.info.expires_at is None
+        assert made.info.stop_reason == "deleted"
+    assert api.seen == ["POST /v1/sandboxes", "DELETE /v1/sandboxes/sbx_1"]
+    assert api.requests[0].json == {
+        "image": "base",
+        "size": "small",
+        "timeoutSeconds": 900,
+        "name": "Fix it",
+    }
+
+
+async def test_a_snapshots_image_and_size_are_kept(api: Api) -> None:
+    api.expect(sandbox(snapshotId="snap_1"))
+    async with client(api) as crablet:
+        await crablet.sandboxes.create(snapshot_id="snap_1")
+    assert api.requests[0].json == {"snapshotId": "snap_1"}
+
+
+async def test_network_rules(api: Api) -> None:
+    rules = {"allowedHosts": [], "secrets": [{"host": "api.test", "header": "X-Key"}]}
+    api.expect(sandbox(network=rules))
+    secret = Secret(host="api.test", header="X-Key", value="s3cret")
+    assert "s3cret" not in repr(secret)
+    async with client(api) as crablet:
+        made = await crablet.sandboxes.create(allowed_hosts=[], secrets=[secret])
+    assert api.requests[0].json["network"] == {
+        "allowedHosts": [],
+        "secrets": [{"host": "api.test", "header": "X-Key", "value": "s3cret"}],
+    }
+    assert made.info.network == NetworkRules([], [SecretRule("api.test", "X-Key")])
+
+
+async def test_goes_through_all_pages(api: Api) -> None:
+    def page(ids: range) -> dict[str, object]:
+        found = [{**SANDBOX, "id": f"sbx_{i}"} for i in ids]
+        return {"sandboxes": found, "pageSize": 25, "total": 27, "live": 1, "liveLimit": 3}
+
+    # The first one of the second page moved there meanwhile.
+    api.expect(
+        answers("SandboxList", page(range(25))),
+        answers("SandboxList", page(range(24, 27))),
+    )
+    async with client(api) as crablet:
+        ids = [found.id async for found in crablet.sandboxes.all(sort="size", order="asc")]
+    assert ids == [f"sbx_{i}" for i in range(27)]
+    assert api.seen[1] == "GET /v1/sandboxes?page=2&sort=size&order=asc"
+
+
+async def test_pauses_and_resumes(api: Api) -> None:
+    api.expect(
+        sandbox(status="pausing"),
+        sandbox(status="paused"),
+        sandbox(status="running"),
+        sandbox(status="pausing"),
+        sandbox(status="stopped", stopReason="lost"),
+    )
+    async with client(api) as crablet:
+        ref = crablet.sandbox("sbx_1")
+        assert (await ref.pause()).status == "paused"
+        assert (await ref.resume(idle_timeout_seconds=60)).status == "running"
+        with pytest.raises(CrabletError, match="sbx_1 is stopped instead of paused"):
+            await ref.pause()
+    assert api.requests[2].json == {"idleTimeoutSeconds": 60}
+
+
+async def test_snapshots(api: Api) -> None:
+    one = {"snapshots": [SNAPSHOT], "pageSize": 25, "total": 1}
+    api.expect(
+        answers("Snapshot", SNAPSHOT, 201),
+        answers("Snapshot", SNAPSHOT),
+        answers("SnapshotList", one),
+        answers("SnapshotList", one),
+        raw(204),
+    )
+    async with client(api) as crablet:
+        taken = await crablet.sandbox("sbx_1").snapshot(name="Ready")
+        assert await crablet.snapshots.get("snap_1") == taken
+        assert (await crablet.snapshots.list()).snapshots == [taken]
+        assert [found async for found in crablet.snapshots.all()] == [taken]
+        await crablet.snapshots.delete("snap_1")
+    assert taken.size_bytes == 1024
+    assert api.requests[0].json == {"name": "Ready"}
+
+
+async def test_files(api: Api) -> None:
+    written = raw(200, b'{"path": "/a b", "size": 9}')
+    api.expect(written, written, raw(200, "🦀".encode()), raw(200, b"x" * 100_000))
+    async with client(api) as crablet:
+        files = crablet.sandbox("sbx_1").files
+        await files.write("/a b", io.BytesIO(b"from file"))
+        await files.write("/a b", iter([b"one", b"two"]))
+        assert await files.read_text("/a b") == "🦀"
+        async with files.stream("/a b") as chunks:
+            assert sum([len(chunk) async for chunk in chunks]) == 100_000
+    assert parse_qs(urlsplit(api.requests[0].path).query) == {"path": ["/a b"]}
+    assert [request.body for request in api.requests[:2]] == [b"from file", b"onetwo"]
+
+
+async def test_previews(api: Api) -> None:
+    preview = {
+        "port": 3000,
+        "access": "workspace",
+        "ownerId": None,
+        "url": "https://3000-x.test",
+    }
+    api.expect(answers("Preview", preview), raw(200, b'{"previews": []}'), raw(204))
+    async with client(api) as crablet:
+        previews = crablet.sandbox("sbx_1").previews
+        assert (await previews.open(3000)).url == "https://3000-x.test"
+        assert await previews.list() == []
+        await previews.close(3000)
+    assert api.requests[0].json == {"port": 3000}
+    assert api.seen[2] == "DELETE /v1/sandboxes/sbx_1/previews/3000"

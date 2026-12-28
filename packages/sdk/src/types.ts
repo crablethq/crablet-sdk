@@ -1,0 +1,38 @@
+// The API's own objects, under the names the SDK gives them.
+
+import type * as api from "./generated/types.gen.ts"
+
+export type {
+  CommandResult,
+  Network,
+  NetworkRules,
+  Preview,
+  Usage,
+} from "./generated/types.gen.ts"
+
+/** A sandbox as the API describes it. */
+export type SandboxInfo = api.Sandbox
+export type SandboxStatus = SandboxInfo["status"]
+export type SandboxSize = SandboxInfo["size"]
+export type SandboxImage = SandboxInfo["image"]
+
+/** A snapshot as the API describes it. */
+export type SnapshotInfo = api.Snapshot
+
+/** A detached command as the API describes it, with its recent output. */
+export type CommandInfo = api.Command
+export type CommandStatus = CommandInfo["status"]
+
+export type Signal = "SIGTERM" | "SIGINT" | "SIGKILL"
+
+/** Who can open a preview URL. `private` is only for the dashboard. */
+export type PreviewAccess = "workspace" | "link"
+
+/** What went wrong. The API can add codes, so don't rely on a closed list. */
+export type ApiErrorCode = api.Error["error"]["code"] | (string & {})
+
+/** Every call takes these. */
+export interface RequestOptions {
+  /** Cancels the call, for example `AbortSignal.timeout(30_000)`. */
+  signal?: AbortSignal
+}

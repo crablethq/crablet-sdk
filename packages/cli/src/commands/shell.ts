@@ -1,0 +1,120 @@
+// shell
+
+import { ConnectionError, type SandboxRef, type Terminal } from "@crablet/sdk"
+import type { Command } from "commander"
+
+import { client } from "../client.ts"
+import { CliError } from "../errors.ts"
+import { warn, write } from "../output.ts"
+
+/** Ctrl-], as in telnet: shells and editors rarely use it. */
+const LEAVE = 0x1d
+/** Failed attempts in a row before giving up. */
+const MAX_ATTEMPTS = 6
+/**
+ * Turns off what a program there may have turned on: arrow and keypad modes,
+ * mouse and focus reports, bracketed pasting, a hidden cursor, a scroll region.
+ */
+const RESET =
+  "\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[0m\x1b7\x1b[r\x1b8"
+
+const size = () => ({
+  cols: process.stdout.columns || 80,
+  rows: process.stdout.rows || 24,
+})
+
+async function shell(id: string) {
+  const { stdin, stdout } = process
+  if (!stdin.isTTY || !stdout.isTTY)
+    throw new CliError(
+      "shell needs a terminal",
+      `To run a command: crablet exec ${id} -- <command>`
+    )
+  const sandbox = (await client()).sandbox(id)
+  let terminal: Terminal | undefined = await sandbox.openTerminal(size())
+  warn("Connected. exit ends the shell; Ctrl-] leaves it running.")
+
+  const left = new AbortController()
+  const onInput = (data: Buffer) => {
+    if (data.length === 1 && data[0] === LEAVE) {
+      left.abort()
+      terminal?.close()
+    } else terminal?.write(data)
+  }
+  const onResize = () => {
+    const { cols, rows } = size()
+    terminal?.resize(cols, rows)
+  }
+  stdin.setRawMode(true)
+  stdin.on("data", onInput)
+  stdout.on("resize", onResize)
+  let ending: string
+  try {
+    for (;;) {
+      for await (const chunk of terminal.output) await write(stdout, chunk)
+      const { reason } = await terminal.closed
+      if (reason === "closed") {
+        ending = `Left the shell running. Come back with: crablet shell ${id}`
+        break
+      }
+      if (reason === "exited") {
+        ending = "The shell ended. The sandbox still runs."
+        break
+      }
+      if (reason === "sandbox_stopped") {
+        const { status } = await sandbox.get()
+        ending = /^paus/.test(status)
+          ? `The sandbox paused. To go on: crablet shell ${id}`
+          : "The sandbox stopped."
+        break
+      }
+      terminal = undefined
+      warn("\r\nThe connection broke. Connecting again…\r")
+      terminal = await reconnect(sandbox, left.signal)
+      if (!terminal) {
+        ending = "Left before it was connected again."
+        break
+      }
+      onResize()
+    }
+  } finally {
+    stdin.setRawMode(false)
+    stdin.off("data", onInput)
+    stdin.pause()
+    stdout.off("resize", onResize)
+    stdout.write(RESET)
+  }
+  warn(`\n${ending}`)
+}
+
+/** Nothing when the person left meanwhile. */
+async function reconnect(
+  sandbox: SandboxRef,
+  signal: AbortSignal
+): Promise<Terminal | undefined> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await sandbox.openTerminal({ ...size(), signal })
+    } catch (error) {
+      if (signal.aborted) return
+      if (!(error instanceof ConnectionError) || attempt >= MAX_ATTEMPTS)
+        throw error
+    }
+    await new Promise<void>((resolve) => {
+      const wait = setTimeout(resolve, 500 * 2 ** (attempt - 1))
+      signal.addEventListener("abort", () => (clearTimeout(wait), resolve()))
+    })
+  }
+}
+
+export function addShellCommand(program: Command) {
+  program
+    .command("shell")
+    .alias("ssh")
+    .summary("Open an interactive shell in a sandbox")
+    .description(
+      "Open an interactive shell in a sandbox.\n\nA sandbox has one shell. It keeps running when you leave with Ctrl-] or lose the connection, and everyone who opens it shares it. exit ends it. It isn't SSH, so it needs no key or port."
+    )
+    .argument("<sandbox>", "the sandbox's ID")
+    .action(shell)
+}

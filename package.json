@@ -1,0 +1,12 @@
+{
+  "name": "crablet-packages",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  },
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

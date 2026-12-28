@@ -1,0 +1,85 @@
+# Crablet CLI
+
+Run commands in your own Linux sandbox in the cloud, from your terminal or from a coding agent's. [Crablet](https://crablet.dev) keeps its files while you need them.
+
+```bash
+npm install -g crablet
+crablet login
+```
+
+It needs Node.js 22.12 or newer, and `tar` for copying folders. Create an API key in the [dashboard](https://crablet.dev/dashboard/api-keys). `crablet login` saves it in a file that only you can read. In CI and for agents, set `CRABLET_API_KEY` instead.
+
+## Run something once
+
+```bash
+crablet run -- python3 -c "print(6 * 7)"
+crablet run --upload . --gitignore "npm ci && npm test"
+crablet run -i -- python3 - < script.py
+```
+
+`run` makes a sandbox, shows the output live, deletes the sandbox and ends with the command's exit code. `--upload` copies a folder to `/workspace` first. It has 10 minutes, or what you say with `--timeout`, up to an hour. With `--idle-timeout 10m`, it has as long as the command runs, up to 24 hours.
+
+One argument is a line of shell. Several are a program and its arguments, passed on exactly as they are. Everything behind the first word of the command belongs to the command, so put Crablet's options before it.
+
+## Keep a sandbox around
+
+```bash
+id=$(crablet create --size medium)
+
+crablet cp . $id:/workspace --gitignore
+crablet exec $id "npm ci && npm test"
+crablet cp $id:coverage ./coverage
+crablet shell $id
+
+crablet delete $id
+```
+
+After 10 minutes without use, the sandbox pauses: its files are kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it. Running commands and an open shell count as use. Change the 10 minutes with `--idle-timeout`, or have it deleted at a set time with `--timeout`.
+
+`shell` opens an interactive shell. It keeps running when you leave with Ctrl-], and `exit` ends it.
+
+`cp` works like `cp -r`: a source goes into a folder that exists, and `folder/.` means what is in the folder. `-` is stdin or stdout.
+
+## Start a server and open it
+
+```bash
+crablet exec $id --detach -- npx vite --host --port 3000   # prints the command's ID
+crablet preview open $id 3000                              # prints the URL
+crablet logs -f $id exec_1b2c3d4e5f60718293a4b5c6
+crablet kill $id exec_1b2c3d4e5f60718293a4b5c6
+```
+
+Members of your workspace can open the URL, signed in. With `--access link`, anyone who has it can.
+
+## Save the files for later
+
+```bash
+snapshot=$(crablet snapshot create $id --name "dependencies installed")
+crablet run --snapshot $snapshot npm test   # as often as you like
+
+crablet pause $id                           # stop now, go on with the next command
+```
+
+## Use a token without handing it over
+
+```bash
+crablet run --secret github.com=GITHUB_TOKEN git clone https://github.com/you/private-repo
+crablet create --secret api.example.com:X-Api-Key=EXAMPLE_KEY --allow-host "*.npmjs.org"
+```
+
+`--secret` takes a host and the name of a variable that is set on your computer. Crablet adds the value to the requests on their way out, so nothing in the sandbox can read it. With `--allow-host`, the sandbox reaches only the hosts you name.
+
+## In scripts and for agents
+
+- **stdout has only the result**, such as an ID, a URL or the command's output. Everything else goes to stderr.
+- **`--json`** prints what the API answered. For `run` and `exec`, it is one object at the end, with `exitCode`, `stdout` and `stderr`.
+- **Exit codes.** `run`, `exec` and `logs -f` end with the command's own, or with 125 when Crablet itself failed. Other commands end with 1 when they fail. A wrong command line ends with 2, or with 125 for those three.
+- **Stopping.** Ctrl-C or SIGINT goes to the command, so it can clean up. A second one forces it. SIGTERM deletes `run`'s sandbox at once.
+- **Nothing asks a question** except `crablet login`, which reads the key from stdin when that isn't a terminal.
+
+`crablet <command> --help` lists every option.
+
+| Variable          | What                                                    |
+| ----------------- | ------------------------------------------------------- |
+| `CRABLET_API_KEY` | A workspace API key. Wins over the one `login` saved    |
+| `CRABLET_API_URL` | Another API to talk to. A saved key is never sent to it |

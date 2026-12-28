@@ -1,0 +1,114 @@
+# Made from tests/async/test_commands.py by scripts/make_sync.py. Edit that instead.
+from __future__ import annotations
+
+import pytest
+from server import COMMAND, Api, answers, end, events, failure, hang_up, keepalives, out, started
+
+from crablet import (
+    CommandEnd,
+    CommandLostError,
+    CommandOutput,
+    CommandResult,
+    CommandTimeoutError,
+    ConnectionError,
+    Crablet,
+)
+
+
+def client(api: Api, max_retries: int = 2) -> Crablet:
+    return Crablet(api_key="crb_test", base_url=api.url, max_retries=max_retries)
+
+
+def test_runs_a_command(api: Api) -> None:
+    api.expect(started, events(out("2-0", "a\n") + out("4-0", "b\n", "stderr") + end(exit_code=3)))
+    printed: list[str] = []
+    with client(api) as crablet:
+        result = crablet.sandbox("sbx_1").run(
+            "make", cwd="/workspace", env={"CI": "1"}, on_stdout=printed.append
+        )
+    assert result == CommandResult(3, "a\n", "b\n")
+    assert printed == ["a\n"]
+    assert api.requests[0].json == {
+        "command": "make",
+        "cwd": "/workspace",
+        "env": {"CI": "1"},
+        "detach": True,
+    }
+
+
+def test_carries_on_where_the_connection_broke(api: Api) -> None:
+    half = "id: 6-0\nevent: std"
+    api.expect(
+        events(out("2-0", "a\n") + out("4-0", "b\n") + half, breaks=True),
+        # Ends cleanly, but without an `end` event.
+        events(out("6-0", "c\n")),
+        failure(502, "provider_error"),
+        events(out("6-2", "!\n", "stderr") + end()),
+    )
+    with client(api) as crablet:
+        result = crablet.sandbox("sbx_1").command("exec_1").wait()
+    assert result == CommandResult(0, "a\nb\nc\n", "!\n")
+    ids = [request.headers.get("last-event-id") for request in api.requests]
+    assert ids == [None, "4-0", "6-0", "6-0"]
+
+
+def test_starts_behind_after(api: Api) -> None:
+    api.expect(events(out("4-0", "b\n") + end()))
+    with client(api) as crablet:
+        command = crablet.sandbox("sbx_1").command("exec_1")
+        seen = [event for event in command.stream(after="2-0")]
+    assert seen == [CommandOutput("stdout", "b\n", "4-0"), CommandEnd("exited", 0)]
+    assert api.requests[0].headers["last-event-id"] == "2-0"
+
+
+def test_gives_up_when_the_stream_keeps_breaking(api: Api) -> None:
+    api.expect(events(""), events("", breaks=True))
+    with client(api, max_retries=1) as crablet:
+        with pytest.raises(ConnectionError, match="cut off"):
+            crablet.sandbox("sbx_1").command("exec_1").wait()
+
+
+def test_says_when_it_was_lost(api: Api) -> None:
+    api.expect(events(out("2-0", "so far") + end("lost", None)))
+    with client(api) as crablet:
+        with pytest.raises(CommandLostError) as caught:
+            crablet.sandbox("sbx_1").command("exec_1").wait()
+    assert caught.value.stdout == "so far"
+
+
+def test_stops_a_command_that_takes_too_long(api: Api) -> None:
+    api.expect(started, events(end()))
+    with client(api) as crablet:
+        # Fast enough.
+        crablet.sandbox("sbx_1").run("sleep 0", timeout=5)
+
+    api.expect(
+        started,
+        events(out("2-0", "so far"), stays=0.4),
+        answers("Command", {**COMMAND, "status": "running", "exitCode": None}),
+        answers("Command", COMMAND),
+        events(end(exit_code=137)),
+    )
+    with client(api) as crablet:
+        with pytest.raises(CommandTimeoutError, match="longer than") as caught:
+            crablet.sandbox("sbx_1").run("sleep 60", timeout=0.1)
+    assert (caught.value.command_id, caught.value.stdout) == ("exec_1", "so far")
+    kills = [request.json for request in api.requests if request.path.endswith("/kill")]
+    assert kills == [{"signal": "SIGTERM"}, {"signal": "SIGKILL"}]
+
+
+def test_a_timeout_doesnt_wait_for_a_stream_that_never_ends(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("crablet._io_sync.GRACE", 0.1)
+    api.expect(started, keepalives, answers("Command", COMMAND))
+    with client(api) as crablet:
+        with pytest.raises(CommandTimeoutError):
+            crablet.sandbox("sbx_1").run("sleep 60", timeout=0.1)
+
+
+def test_kill_is_safe_to_repeat(api: Api) -> None:
+    api.expect(hang_up, answers("Command", COMMAND))
+    with client(api) as crablet:
+        info = crablet.sandbox("sbx_1").command("exec_1").kill("SIGINT")
+    assert info.exit_code == 143

@@ -1,0 +1,149 @@
+# Crablet SDK for TypeScript
+
+[Crablet](https://crablet.dev) gives your agents their own Linux sandbox in the cloud. This package creates sandboxes, runs commands in them and moves files in and out.
+
+It has no dependencies, and runs on Node.js 22 or newer, Bun, Deno and in Workers.
+
+```bash
+npm install @crablet/sdk
+```
+
+## Run a command
+
+Create an API key in the [dashboard](https://crablet.dev/dashboard/api-keys) and set it as `CRABLET_API_KEY`.
+
+```ts
+import { Crablet } from "@crablet/sdk"
+
+const crablet = new Crablet()
+
+await using sandbox = await crablet.sandboxes.create()
+
+const { exitCode, stdout } = await sandbox.run("python3 -c 'print(6 * 7)'")
+console.log(exitCode, stdout) // 0 42
+```
+
+`await using` deletes the sandbox at the end of the block. It needs TypeScript or Node.js 24. Without it, call `sandbox.delete()` in a `finally`. A sandbox that you don't delete pauses after 10 minutes without use and keeps its files for 30 days; using it again, for example with `crablet.sandbox(id).run()`, resumes it. To have it deleted at a set time instead, create it with `timeoutSeconds`.
+
+A command that fails doesn't throw. Check `exitCode`.
+
+## Watch the output, and stop in time
+
+```ts
+const { exitCode } = await sandbox.run("npm ci && npm test", {
+  cwd: "/workspace/app",
+  env: { CI: "1" },
+  onStdout: (text) => process.stdout.write(text),
+  onStderr: (text) => process.stderr.write(text),
+  // Stops the command too.
+  signal: AbortSignal.timeout(5 * 60_000),
+})
+```
+
+## Leave a command running
+
+```ts
+const server = await sandbox.start("npm run dev -- --host 0.0.0.0")
+
+const preview = await sandbox.previews.open(3000, { access: "link" })
+console.log(preview.url)
+
+// Later, or in another process:
+const command = crablet.sandbox(sandbox.id).command(server.id)
+for await (const event of command.stream()) {
+  if (event.type === "end") console.log("exited with", event.exitCode)
+  else console.log(event.type, event.text)
+}
+await command.kill()
+```
+
+`stream()` starts at the beginning of the output and carries on by itself when the connection breaks. To continue in another process, pass the last event's `id` as `after`. `wait()` gives the exit code and all the output, and `get()` the status now.
+
+`crablet.sandbox(id)` doesn't send a request. `crablet.sandboxes.get(id)` does, and gives you the sandbox's `info`.
+
+## Files
+
+```ts
+await sandbox.files.write("/workspace/app.py", "print('hi')")
+const text = await sandbox.files.readText("/workspace/app.py")
+const bytes = await sandbox.files.read("/workspace/chart.png")
+```
+
+For files that are too big for memory, `write()` takes a stream and `readStream()` gives one:
+
+```ts
+import { createReadStream, createWriteStream } from "node:fs"
+import { pipeline } from "node:stream/promises"
+
+await sandbox.files.write("/tmp/code.tgz", createReadStream("code.tgz"))
+await sandbox.run("tar -xzf /tmp/code.tgz")
+
+const { stream } = await sandbox.files.readStream("/workspace/video.mp4")
+await pipeline(stream, createWriteStream("video.mp4"))
+```
+
+## Secrets and network rules
+
+The sandbox can use a secret without ever seeing it, and reach only the hosts you list:
+
+```ts
+const sandbox = await crablet.sandboxes.create({
+  network: {
+    allowedHosts: ["registry.npmjs.org"],
+    secrets: [
+      {
+        host: "api.github.com",
+        header: "Authorization",
+        value: `Bearer ${process.env.GITHUB_TOKEN}`,
+      },
+    ],
+  },
+})
+```
+
+## Keep the files for later
+
+```ts
+await sandbox.pause() // keeps the files and the ID, and stops everything else
+await sandbox.run("ls") // resumes it first; so does resume()
+
+const snapshot = await sandbox.snapshot({ name: "dependencies installed" })
+const copy = await crablet.sandboxes.create({ snapshotId: snapshot.id })
+```
+
+## Terminal
+
+```ts
+const terminal = await sandbox.openTerminal({ cols: 120, rows: 40 })
+terminal.write("ls\r")
+for await (const bytes of terminal.output) process.stdout.write(bytes)
+console.log((await terminal.closed).reason)
+```
+
+This needs a `WebSocket` that can send headers, as in Node.js, Bun and Deno.
+
+## Errors
+
+| Class              | When                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `ApiError`         | The API said no. `code` and `status` say [why](https://docs.crablet.dev/api-reference/errors), such as `sandbox_limit_reached` |
+| `ConnectionError`  | The API couldn't be reached, or the connection broke                                                                           |
+| `CommandLostError` | The sandbox stopped before the command ended                                                                                   |
+| `CrabletError`     | The class that all of these extend                                                                                             |
+
+An aborted call throws the signal's own reason.
+
+The SDK repeats a request that failed on the way or on the server, twice by default (`maxRetries`), if that is safe. Creating a sandbox, starting a command and taking a snapshot are never repeated.
+
+## Options
+
+```ts
+new Crablet({
+  apiKey, // default: CRABLET_API_KEY
+  baseUrl, // default: CRABLET_API_URL, or https://api.crablet.dev
+  maxRetries, // default: 2
+  userAgent, // names your program
+  headers, // added to every request
+  fetch, // used instead of the global one
+})
+```

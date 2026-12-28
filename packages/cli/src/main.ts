@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+import { ApiError, CrabletError } from "@crablet/sdk"
+import { Command, CommanderError } from "commander"
+
+import { VERSION } from "./client.ts"
+import { addAccountCommands } from "./commands/account.ts"
+import { addFileCommands } from "./commands/files.ts"
+import { addPreviewCommands } from "./commands/previews.ts"
+import { addRunCommands, sandboxFirst } from "./commands/run.ts"
+import { addSandboxCommands } from "./commands/sandboxes.ts"
+import { addShellCommand } from "./commands/shell.ts"
+import { addSnapshotCommands } from "./commands/snapshots.ts"
+import { CliError } from "./errors.ts"
+import { onReaderLeft } from "./follow.ts"
+
+const HINTS: Record<string, string> = {
+  unauthorized: "Run crablet login again, or check CRABLET_API_KEY.",
+  sandbox_limit_reached: "See what is live with crablet list.",
+  sandbox_not_paused: "See its status with crablet get.",
+  sandbox_not_running:
+    "See its status with crablet get. If it is paused: crablet resume.",
+}
+
+const program = new Command("crablet")
+  .description("Linux sandboxes in the cloud, for you and your agents.")
+  .version(VERSION, "-v, --version")
+  .enablePositionalOptions()
+  .showSuggestionAfterError()
+  .helpCommand(false)
+  // Without each command's options, the list has room for what they do.
+  .configureHelp({
+    subcommandTerm: (command) =>
+      [command.name(), ...command.aliases()].join(", "),
+  })
+  .exitOverride()
+  .addHelpText(
+    "after",
+    `
+Examples:
+  crablet run -- python3 -c "print(6 * 7)"
+  crablet run --upload . "npm ci && npm test"
+
+  id=$(crablet create)
+  crablet exec $id -- git clone https://github.com/you/project
+  crablet shell $id
+  crablet delete $id
+
+Set CRABLET_API_KEY, or run crablet login. Docs: https://docs.crablet.dev`
+  )
+addRunCommands(program)
+addShellCommand(program)
+addSandboxCommands(program)
+addSnapshotCommands(program)
+addFileCommands(program)
+addPreviewCommands(program)
+addAccountCommands(program)
+
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code !== "EPIPE") throw error
+  onReaderLeft()
+})
+
+const args = process.argv.slice(2)
+
+/**
+ * `run`, `exec` and `logs -f` end with the command's own exit code, so theirs
+ * has to be one that few programs use. It is the one `docker run` has.
+ */
+const failed = ["run", "exec", "logs"].includes(args[0] ?? "") ? 125 : 1
+
+try {
+  await program.parseAsync(sandboxFirst(args), { from: "user" })
+} catch (error) {
+  if (error instanceof CommanderError) {
+    // It printed the help, the version or what is wrong already.
+    process.exitCode = error.exitCode && (failed === 1 ? 2 : failed)
+  } else if (error instanceof CliError || error instanceof CrabletError) {
+    const isKey = error instanceof ApiError && error.code === "unauthorized"
+    console.error(
+      `Error: ${isKey ? "Your API key doesn't work" : error.message}`
+    )
+    const hint =
+      error instanceof CliError
+        ? error.hint
+        : error instanceof ApiError && HINTS[error.code ?? ""]
+    if (hint) console.error(hint)
+    process.exitCode = failed
+  } else {
+    console.error(error)
+    process.exitCode = failed
+  }
+}
