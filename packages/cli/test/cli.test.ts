@@ -157,10 +157,9 @@ describe("run", () => {
     await writeFile(path.join(here, ".gitignore"), "ignored\n")
     await writeFile(path.join(here, "ignored"), "")
     await writeFile(path.join(here, "it's here"), "")
-    const { stdout } = await crablet([
-      ...["run", "--upload", ".", "--gitignore", "ls -A"],
-    ])
-    expect(stdout).toBe(".gitignore\nit's here\n")
+    expect(
+      await crablet(["run", "--upload", ".", "--gitignore", "ls -A"])
+    ).toEqual({ exitCode: 0, stdout: ".gitignore\nit's here\n", stderr: "" })
   })
 
   test("Ctrl-C goes to the command first", async () => {
@@ -319,7 +318,10 @@ describe("cp", () => {
     await chmod(path.join(here, "app/bin/run"), 0o755)
 
     // Into the folder that exists, and with its mode.
-    expect((await crablet(["cp", "app", `${id}:`])).exitCode).toBe(0)
+    expect(await crablet(["cp", "app", `${id}:`])).toMatchObject({
+      exitCode: 0,
+      stderr: "",
+    })
     const there = await stat(api.path("/workspace/app/bin/run"))
     expect(there.mode & 0o777).toBe(0o755)
 
