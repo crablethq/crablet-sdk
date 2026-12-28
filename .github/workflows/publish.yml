@@ -26,18 +26,24 @@ jobs:
     name: Checks
     uses: ./.github/workflows/checks.yml
 
-  # Each is made and tested on the kind of computer it is for.
+  # Each is made and tested on the kind of computer it is for. Only the one for
+  # Apple silicon is made on an Intel Mac, because GitHub runs out of the others
+  # and then cancels the job. The next job tests it.
   executables:
     name: Executable (${{ matrix.target }})
+    needs: checks
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: darwin-arm64, runner: macos-latest }
-          - { target: darwin-arm64, runner: macos-15 }
-          - { target: darwin-arm64, runner: macos-26 }
+          - { target: darwin-arm64, runner: macos-26-intel }
+          - { target: darwin-x64, runner: macos-26-intel }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: linux-arm64-musl, runner: ubuntu-24.04-arm }
+          - { target: linux-x64, runner: ubuntu-latest }
+          - { target: linux-x64-musl, runner: ubuntu-latest }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -59,7 +65,7 @@ jobs:
       # For the tests' stand-in for a sandbox.
       - if: runner.os == 'macOS'
         run: brew list gnu-tar >/dev/null 2>&1 || brew install --quiet gnu-tar
-      - if: ${{ !endsWith(matrix.target, 'musl') }}
+      - if: ${{ !endsWith(matrix.target, 'musl') && matrix.target != 'darwin-arm64' }}
         run: pnpm --dir packages/cli test
         env:
           CRABLET_EXECUTABLE: out/crablet
@@ -68,10 +74,36 @@ jobs:
       - run: tar -czf crablet-${{ matrix.target }}.tar.gz -C packages/cli/out crablet
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crablet-${{ matrix.runner }}
+          name: crablet-${{ matrix.target }}
           path: crablet-${{ matrix.target }}.tar.gz
           compression-level: 0
           if-no-files-found: error
+
+  # A release doesn't wait for this, because GitHub may have no such Mac for it.
+  # Run it again when it was canceled.
+  apple-silicon:
+    name: Test on Apple silicon
+    needs: executables
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.23.4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: crablet-darwin-arm64
+      - run: |
+          mkdir packages/cli/out
+          tar -xzf crablet-darwin-arm64.tar.gz -C packages/cli/out
+          file packages/cli/out/crablet
+      - run: brew list gnu-tar >/dev/null 2>&1 || brew install --quiet gnu-tar
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir packages/cli test
+        env:
+          CRABLET_EXECUTABLE: out/crablet
 
   npm:
     # The executables too, so a version is never out without them.
@@ -207,7 +239,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-latest]
+        runner: [macos-26-intel, ubuntu-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
