@@ -1,6 +1,6 @@
 // create, list, get, pause, resume, delete
 
-import type { SandboxInfo } from "@crablet/sdk"
+import type { SandboxInfo } from "@crablethq/sdk"
 import type { Command } from "commander"
 
 import { client } from "../client.ts"

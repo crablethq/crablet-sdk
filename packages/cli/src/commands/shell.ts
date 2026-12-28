@@ -1,6 +1,6 @@
 // shell
 
-import { ConnectionError, type SandboxRef, type Terminal } from "@crablet/sdk"
+import { ConnectionError, type SandboxRef, type Terminal } from "@crablethq/sdk"
 import type { Command } from "commander"
 
 import { client } from "../client.ts"

@@ -1,5 +1,5 @@
 {
-  "name": "@crablet/sdk",
+  "name": "@crablethq/sdk",
   "version": "0.1.0",
   "description": "TypeScript SDK for Crablet: cloud Linux sandboxes for your agents",
   "keywords": [

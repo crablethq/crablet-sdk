@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { ApiError, CrabletError } from "@crablet/sdk"
+import { ApiError, CrabletError } from "@crablethq/sdk"
 import { Command, CommanderError } from "commander"
 
 import { VERSION } from "./client.ts"

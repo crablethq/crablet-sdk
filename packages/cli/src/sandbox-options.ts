@@ -1,6 +1,6 @@
 // The options that describe a new sandbox, shared by `create` and `run`.
 
-import type { CreateSandboxOptions } from "@crablet/sdk"
+import type { CreateSandboxOptions } from "@crablethq/sdk"
 import { Option, type Command } from "commander"
 
 import { CliError } from "./errors.ts"

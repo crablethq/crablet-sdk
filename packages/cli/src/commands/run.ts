@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto"
 
-import type { Command as SandboxCommand, SandboxRef } from "@crablet/sdk"
+import type { Command as SandboxCommand, SandboxRef } from "@crablethq/sdk"
 import { Option, type Command } from "commander"
 
 import { client } from "../client.ts"

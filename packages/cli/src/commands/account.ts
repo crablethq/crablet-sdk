@@ -1,6 +1,6 @@
 // login, logout, status
 
-import { ApiError } from "@crablet/sdk"
+import { ApiError } from "@crablethq/sdk"
 import type { Command } from "commander"
 
 import { client, clientWith } from "../client.ts"

@@ -2,7 +2,7 @@
 
 import { constants } from "node:os"
 
-import type { Command, CommandEvent, SandboxRef } from "@crablet/sdk"
+import type { Command, CommandEvent, SandboxRef } from "@crablethq/sdk"
 
 import { CliError } from "./errors.ts"
 import { write } from "./output.ts"

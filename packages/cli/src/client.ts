@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 
-import { Crablet } from "@crablet/sdk"
+import { Crablet } from "@crablethq/sdk"
 
 import { apiUrl, findApiKey } from "./config.ts"
 import { CliError } from "./errors.ts"

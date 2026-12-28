@@ -1,6 +1,6 @@
 // snapshot create, list, delete
 
-import type { SnapshotInfo } from "@crablet/sdk"
+import type { SnapshotInfo } from "@crablethq/sdk"
 import type { Command } from "commander"
 
 import { client } from "../client.ts"

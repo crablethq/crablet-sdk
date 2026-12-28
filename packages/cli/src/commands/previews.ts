@@ -1,6 +1,6 @@
 // preview open, list, close
 
-import type { PreviewAccess } from "@crablet/sdk"
+import type { PreviewAccess } from "@crablethq/sdk"
 import { Option, type Command } from "commander"
 
 import { client } from "../client.ts"

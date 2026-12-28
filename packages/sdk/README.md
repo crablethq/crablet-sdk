@@ -5,7 +5,7 @@
 It has no dependencies, and runs on Node.js 22 or newer, Bun, Deno and in Workers.
 
 ```bash
-npm install @crablet/sdk
+npm install @crablethq/sdk
 ```
 
 ## Run a command
@@ -13,7 +13,7 @@ npm install @crablet/sdk
 Create an API key in the [dashboard](https://crablet.dev/dashboard/api-keys) and set it as `CRABLET_API_KEY`.
 
 ```ts
-import { Crablet } from "@crablet/sdk"
+import { Crablet } from "@crablethq/sdk"
 
 const crablet = new Crablet()
 

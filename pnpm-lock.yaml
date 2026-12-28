@@ -14,7 +14,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@crablet/sdk':
+      '@crablethq/sdk':
         specifier: workspace:*
         version: link:../sdk
       commander:

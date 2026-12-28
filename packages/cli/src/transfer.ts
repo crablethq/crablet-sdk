@@ -11,7 +11,7 @@ import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { text } from "node:stream/consumers"
 
-import type { CommandResult, SandboxRef } from "@crablet/sdk"
+import type { CommandResult, SandboxRef } from "@crablethq/sdk"
 
 import { CliError } from "./errors.ts"
 import { quote } from "./parse.ts"
