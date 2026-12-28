@@ -35,17 +35,30 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm install --global npm@12.2.3
       - run: pnpm install --frozen-lockfile
-      # The command line depends on the SDK, so the SDK goes first.
-      - run: |
-          for folder in packages/sdk packages/cli; do
-            package=$(node -p "const p = require('./$folder/package.json'); p.name + '@' + p.version")
+      - name: Pack the versions that npm doesn't have
+        run: |
+          mkdir packed
+          for folder in sdk cli; do
+            package=$(node -p "const p = require('./packages/$folder/package.json'); p.name + '@' + p.version")
             if [ -n "$(npm view "$package" version 2>/dev/null)" ]; then
               echo "npm has $package"
               continue
             fi
-            (cd "$folder" && pnpm run build && pnpm pack --out package.tgz)
-            npm publish "./$folder/package.tgz" --access public
+            pnpm --dir "packages/$folder" run build
+            pnpm --dir "packages/$folder" pack --out "$PWD/packed/$folder.tgz"
           done
+      # The command line depends on the SDK, so the SDK goes first.
+      - name: Publish them
+        run: |
+          for folder in sdk cli; do
+            if [ -f "packed/$folder.tgz" ]; then
+              npm publish "./packed/$folder.tgz" --access public --provenance
+            fi
+          done
+        env:
+          # Only for the first versions, which npm doesn't let a trusted
+          # publisher make. Delete this and the secret after them.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   pypi:
     if: github.event_name == 'release' || inputs.registry == 'pypi'
