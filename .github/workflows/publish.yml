@@ -1,17 +1,25 @@
 name: Publish
 
 # Publishes the versions that npm and PyPI don't have yet, when a GitHub release
-# is published. Both registries trust this workflow, so there are no tokens.
-# npm needs a package's first version to be published by hand.
+# is published, or for one of them when run by hand. Both registries trust this
+# workflow, so there are no tokens. npm needs a package's first version to be
+# published by hand.
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      registry:
+        type: choice
+        options: [pypi, npm]
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   npm:
+    if: github.event_name == 'release' || inputs.registry == 'npm'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: npm
@@ -40,6 +48,7 @@ jobs:
           done
 
   pypi:
+    if: github.event_name == 'release' || inputs.registry == 'pypi'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: pypi
