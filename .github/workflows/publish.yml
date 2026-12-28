@@ -7,10 +7,14 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: cat install.sh | sh && ~/.local/bin/crablet --version && ~/.local/bin/crablet update
+      - run: |
+          curl -fsSL https://crablet.dev/install.sh | CRABLET_VERSION=0.3.0 sh
+          ~/.local/bin/crablet --version
+          ~/.local/bin/crablet update
+          ~/.local/bin/crablet --version
+          curl -fsSL https://crablet.dev/install.sh | sh
   brew:
     runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
-      - run: brew install crablethq/tap/crablet && "$(brew --prefix)/bin/crablet" --version && "$(brew --prefix)/bin/crablet" update
+      - run: brew install crablethq/tap/crablet && "$(brew --prefix)/bin/crablet" --version && brew test crablethq/tap/crablet
