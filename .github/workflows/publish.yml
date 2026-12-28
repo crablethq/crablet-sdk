@@ -26,9 +26,9 @@ jobs:
     name: Checks
     uses: ./.github/workflows/checks.yml
 
-  # Each is made and tested on the kind of computer it is for. Only the one for
-  # Apple silicon is made on an Intel Mac, because GitHub runs out of the others
-  # and then cancels the job. The next job tests it.
+  # Those for Linux are tested on the kind of computer they are for. Those for
+  # macOS are made here too, because GitHub runs out of Macs and then cancels
+  # the job. The next job tests them.
   executables:
     name: Executable (${{ matrix.target }})
     needs: checks
@@ -38,8 +38,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: darwin-arm64, runner: macos-26-intel }
-          - { target: darwin-x64, runner: macos-26-intel }
+          - { target: darwin-arm64, runner: ubuntu-latest }
+          - { target: darwin-x64, runner: ubuntu-latest }
           - { target: linux-arm64, runner: ubuntu-24.04-arm }
           - { target: linux-arm64-musl, runner: ubuntu-24.04-arm }
           - { target: linux-x64, runner: ubuntu-latest }
@@ -57,15 +57,14 @@ jobs:
       - run: pnpm --dir packages/cli run build:executable --target=bun-${{ matrix.target }}
       # Macs with Apple silicon start nothing without a valid signature. One
       # that names nobody is enough for a file that isn't from a browser. Bun
-      # makes one too, but for Intel it isn't valid.
-      - if: runner.os == 'macOS'
+      # makes none for Apple silicon here, and one that isn't valid for Intel.
+      - if: startsWith(matrix.target, 'darwin')
         run: |
-          codesign --force --sign - packages/cli/out/crablet
-          codesign --verify --strict --verbose packages/cli/out/crablet
-      # For the tests' stand-in for a sandbox.
-      - if: runner.os == 'macOS'
-        run: brew list gnu-tar >/dev/null 2>&1 || brew install --quiet gnu-tar
-      - if: ${{ !endsWith(matrix.target, 'musl') && matrix.target != 'darwin-arm64' }}
+          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP" --strip-components=1
+          "$RUNNER_TEMP/rcodesign" sign --binary-identifier crablet packages/cli/out/crablet
+      - if: ${{ startsWith(matrix.target, 'linux') && !endsWith(matrix.target, 'musl') }}
         run: pnpm --dir packages/cli test
         env:
           CRABLET_EXECUTABLE: out/crablet
@@ -79,12 +78,18 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  # A release doesn't wait for this, because GitHub may have no such Mac for it.
-  # Run it again when it was canceled.
-  apple-silicon:
-    name: Test on Apple silicon
+  # A release doesn't wait for this, because GitHub may have no Mac for it. Run
+  # it again when it was canceled.
+  mac:
+    name: Test on a Mac (${{ matrix.target }})
     needs: executables
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin-arm64, runner: macos-latest }
+          - { target: darwin-x64, runner: macos-26-intel }
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,11 +99,12 @@ jobs:
           node-version: 22.23.4
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: crablet-darwin-arm64
+          name: crablet-${{ matrix.target }}
       - run: |
           mkdir packages/cli/out
-          tar -xzf crablet-darwin-arm64.tar.gz -C packages/cli/out
-          file packages/cli/out/crablet
+          tar -xzf crablet-${{ matrix.target }}.tar.gz -C packages/cli/out
+          codesign --verify --strict --verbose packages/cli/out/crablet
+      # For the tests' stand-in for a sandbox.
       - run: brew list gnu-tar >/dev/null 2>&1 || brew install --quiet gnu-tar
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir packages/cli test
