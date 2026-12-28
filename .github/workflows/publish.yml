@@ -2,34 +2,38 @@ name: Publish
 on:
   workflow_dispatch:
     inputs:
-      code: { type: string }
+      runner: { type: string }
 permissions:
   contents: read
 
 jobs:
   test:
     name: Test the executable
-    if: true
-    runs-on: ubuntu-latest
-    # Having no Mac shouldn't look like a failure. The next job fails when the
-    # tests did.
-    continue-on-error: true
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
-    outputs:
-      failed: ${{ steps.failed.outputs.failed }}
     steps:
-      - run: exit ${{ inputs.code }}
-      - id: failed
-        if: failure()
-        run: echo "failed=true" >> "$GITHUB_OUTPUT"
+      - run: uname -m
 
-  result:
-    name: Result
-    needs: test
-    if: always() && needs.test.outputs.failed == 'true'
+  # After 15 minutes without a Mac, GitHub gives up and calls the run failed,
+  # whatever continue-on-error says. Cancelled before that, it isn't a failure,
+  # and nobody gets an email.
+  no-mac:
+    name: Cancel when there is no Mac
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    permissions:
+      actions: write
     steps:
       - run: |
-          echo "::error::The executable for Apple silicon failed its tests"
-          exit 1
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          for _ in $(seq 2); do
+            sleep 10
+            status=$(gh api "$run/jobs" --jq '.jobs[] | select(.name == "Test the executable").status')
+            [ "$status" = queued ] || exit 0
+          done
+          echo "::warning::GitHub had no Mac with Apple silicon for 12 minutes"
+          gh api --method POST "$run/cancel"
+        env:
+          GH_TOKEN: ${{ github.token }}
