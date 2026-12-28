@@ -1,6 +1,6 @@
 {
   "name": "crablet",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Command line for Crablet: cloud Linux sandboxes for your agents",
   "keywords": [
     "agents",
@@ -27,6 +27,7 @@
   "scripts": {
     "dev": "node src/main.ts",
     "build": "tsc -p tsconfig.build.json",
+    "build:executable": "bun build src/main.ts --compile --minify --sourcemap --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile out/crablet",
     "format": "prettier --write \"**/*.ts\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

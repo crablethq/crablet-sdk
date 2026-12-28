@@ -10,6 +10,7 @@ import path from "node:path"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { text } from "node:stream/consumers"
+import { createGzip } from "node:zlib"
 
 import type { CommandResult, SandboxRef } from "@crablethq/sdk"
 
@@ -160,13 +161,15 @@ export async function uploadFolder(
   signal?: AbortSignal
 ): Promise<void> {
   const tar = run("tar", [
-    ...["--no-xattrs", "-czf", "-", "-C", folder],
+    ...["--no-xattrs", "-cf", "-", "-C", folder],
     ...(files === undefined ? ["."] : ["--null", "-T", "-"]),
   ])
   tar.child.stdin!.end(files)
   const archive = temporary()
   try {
-    await uploadChunks(sandbox, tar.child.stdout!, archive, { signal })
+    // Not by tar: macOS's puts zeros behind it, which some gzips refuse.
+    const packed = tar.child.stdout!.pipe(createGzip())
+    await uploadChunks(sandbox, packed, archive, { signal })
     await tar.done
     await must(
       sandbox,

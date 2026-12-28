@@ -18,7 +18,10 @@ import { beforeEach, describe, expect, onTestFinished, test } from "vitest"
 import { browserCommand } from "../src/browser-login.ts"
 import { API_KEY, FakeApi, LOGIN_KEY } from "./api.ts"
 
-const MAIN = path.resolve(import.meta.dirname, "../src/main.ts")
+/** The source, or an executable made from it (scripts/build-executable.mjs). */
+const [PROGRAM, ...FIRST] = process.env.CRABLET_EXECUTABLE
+  ? [path.resolve(process.env.CRABLET_EXECUTABLE)]
+  : [process.execPath, path.resolve(import.meta.dirname, "../src/main.ts")]
 
 let api: FakeApi
 /** An empty folder here, for files and for the saved key. */
@@ -38,7 +41,7 @@ interface Options {
 
 /** Starts the CLI, signed in unless `env` says otherwise. */
 function spawnCli(args: string[], { stdin = "", env }: Options = {}) {
-  const child = spawn(process.execPath, [MAIN, ...args], {
+  const child = spawn(PROGRAM!, [...FIRST, ...args], {
     cwd: here,
     env: {
       PATH: process.env.PATH,
@@ -155,10 +158,9 @@ describe("run", () => {
     await writeFile(path.join(here, ".gitignore"), "ignored\n")
     await writeFile(path.join(here, "ignored"), "")
     await writeFile(path.join(here, "it's here"), "")
-    const { stdout } = await crablet([
-      ...["run", "--upload", ".", "--gitignore", "ls -A"],
-    ])
-    expect(stdout).toBe(".gitignore\nit's here\n")
+    expect(
+      await crablet(["run", "--upload", ".", "--gitignore", "ls -A"])
+    ).toEqual({ exitCode: 0, stdout: ".gitignore\nit's here\n", stderr: "" })
   })
 
   test("Ctrl-C goes to the command first", async () => {
@@ -317,7 +319,10 @@ describe("cp", () => {
     await chmod(path.join(here, "app/bin/run"), 0o755)
 
     // Into the folder that exists, and with its mode.
-    expect((await crablet(["cp", "app", `${id}:`])).exitCode).toBe(0)
+    expect(await crablet(["cp", "app", `${id}:`])).toMatchObject({
+      exitCode: 0,
+      stderr: "",
+    })
     const there = await stat(api.path("/workspace/app/bin/run"))
     expect(there.mode & 0o777).toBe(0o755)
 
@@ -353,7 +358,8 @@ describe("cp", () => {
     const uploads = api.requests.filter((line) => line.startsWith("PUT"))
     expect(uploads).toHaveLength(3)
     expect(await readdir(api.path("/tmp"))).toEqual([])
-  })
+    // 2 seconds, but over 20 on a Mac of GitHub's that has just started.
+  }, 60_000)
 
   test("reads stdin and writes stdout", async () => {
     const { id } = api.add()

@@ -2,14 +2,37 @@
 
 Run commands in your own Linux sandbox in the cloud, from your terminal or from a coding agent's. [Crablet](https://crablet.dev) keeps its files while you need them.
 
+With [Homebrew](https://brew.sh), on macOS and Linux:
+
+```bash
+brew install crablethq/tap/crablet
+```
+
+Without it, this puts one file in `~/.local/bin`. It works on macOS and Linux:
+
+```bash
+curl -fsSL https://crablet.dev/install.sh | sh
+```
+
+Or with npm, if you have Node.js 22.12 or newer:
+
 ```bash
 npm install -g crablet
+```
+
+Then sign in:
+
+```bash
 crablet login
 ```
 
-It needs Node.js 22.12 or newer, and `tar` for copying folders. `crablet login` opens your browser. Check that the page shows the same code as your terminal, pick a workspace and approve. That makes a new API key, which is saved in a file that only you can read. `crablet logout` deletes it.
+`crablet update` gets the latest version, whichever way you installed it.
+
+`crablet login` opens your browser. Check that the page shows the same code as your terminal, pick a workspace and approve. That makes a new API key, which is saved in a file that only you can read. `crablet logout` deletes it.
 
 Over SSH, `login` prints an address to open on any computer. To sign in with a key you already have, use `crablet login --api-key`, which asks for it. In CI, set `CRABLET_API_KEY` instead.
+
+Copying folders needs `tar`, which macOS and most Linux systems have.
 
 ## Run something once
 
