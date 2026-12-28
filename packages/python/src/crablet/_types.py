@@ -146,6 +146,89 @@ class WrittenFile:
 
 
 @dataclass(frozen=True)
+class FileInfo:
+    """Something in the filesystem. For a link, all but ``name``, ``path`` and
+    ``link_target`` describes what it points to."""
+
+    name: str
+    path: str
+    #: ``other`` is a device, a socket, or a link to nothing.
+    type: Literal["file", "directory", "other"]
+    #: In bytes. None unless it is a file.
+    size: int | None
+    #: Its permissions in octal, such as ``0644``.
+    mode: str
+    modified_at: datetime
+    #: Where it points, if it is a symbolic link.
+    link_target: str | None
+
+
+@dataclass(frozen=True)
+class DirectoryListing:
+    path: str
+    #: Sorted by name.
+    entries: list[FileInfo]
+    #: Whether there is more than these 10,000 entries.
+    truncated: bool
+
+
+@dataclass(frozen=True)
+class Cpu:
+    #: Its vCPUs.
+    count: int
+    #: How busy they are. 100 is all of them together.
+    percent: float
+
+
+@dataclass(frozen=True)
+class Space:
+    """Memory or disk."""
+
+    total_bytes: int
+    used_bytes: int
+
+
+@dataclass(frozen=True)
+class Process:
+    pid: int
+    #: The process that started it.
+    parent_pid: int
+    user: str
+    #: Its command line. A very long one is cut off.
+    command: str
+    #: 100 is one vCPU, so it can be more than that.
+    cpu_percent: float
+    memory_bytes: int
+    started_at: datetime
+
+
+@dataclass(frozen=True)
+class ListeningPort:
+    port: int
+    #: Whether it only listens on localhost. A preview can't reach it then.
+    local_only: bool
+    #: The process that listens, if that can be told.
+    pid: int | None
+
+
+@dataclass(frozen=True)
+class System:
+    """What a sandbox's machine is doing."""
+
+    cpu: Cpu
+    memory: Space
+    disk: Space
+    #: How long it has run since it started or resumed.
+    uptime_seconds: float
+    #: How many processes there are.
+    process_count: int
+    #: The busiest first, at most 500.
+    processes: list[Process]
+    #: The TCP ports that something listens on.
+    ports: list[ListeningPort]
+
+
+@dataclass(frozen=True)
 class Preview:
     port: int
     access: Literal["private", "workspace", "link"]

@@ -1,6 +1,6 @@
 import { ConnectionError } from "./errors.ts"
 import type { Http } from "./http.ts"
-import type { RequestOptions } from "./types.ts"
+import type { DirectoryListing, FileInfo, RequestOptions } from "./types.ts"
 
 export type FileData =
   | string
@@ -10,6 +10,16 @@ export type FileData =
   | ReadableStream<Uint8Array>
   /** Such as Node's `createReadStream()`. */
   | AsyncIterable<Uint8Array>
+
+export interface MoveOptions extends RequestOptions {
+  /** Replaces what is at the new path. Default: false, so that it fails. */
+  overwrite?: boolean
+}
+
+export interface DeleteFileOptions extends RequestOptions {
+  /** Also a directory that has something in it. Default: false. */
+  recursive?: boolean
+}
 
 function toStream(chunks: AsyncIterable<Uint8Array>) {
   const iterator = chunks[Symbol.asyncIterator]()
@@ -87,5 +97,65 @@ export class Files {
       stream: response.body ?? new Blob([]).stream(),
       size: Number(response.headers.get("Content-Length")),
     }
+  }
+
+  /**
+   * What is in a directory, hidden files too, sorted by name. Of more than
+   * 10,000 it gives the first ones, and `truncated` is true.
+   */
+  list(path: string, options: RequestOptions = {}): Promise<DirectoryListing> {
+    return this.#http.json("GET", `${this.#path}/list`, {
+      ...options,
+      query: { path },
+    })
+  }
+
+  /**
+   * What is at a path: its type, size, permissions and when it changed. Throws
+   * an `ApiError` with the code `not_found` if there is nothing.
+   */
+  info(path: string, options: RequestOptions = {}): Promise<FileInfo> {
+    return this.#http.json("GET", `${this.#path}/info`, {
+      ...options,
+      query: { path },
+    })
+  }
+
+  /** Creates a directory, and the ones above it. It can be there already. */
+  async mkdir(path: string, options: RequestOptions = {}): Promise<void> {
+    await this.#http.send("POST", `${this.#path}/directories`, {
+      ...options,
+      json: { path },
+      repeatable: true,
+    })
+  }
+
+  /**
+   * Moves or renames a file or a directory. `to` is its new path, whose
+   * directory is created. If something is there already, this throws an
+   * `ApiError` with the code `file_exists`, unless you pass `overwrite`.
+   */
+  async move(
+    from: string,
+    to: string,
+    options: MoveOptions = {}
+  ): Promise<void> {
+    const { overwrite, signal } = options
+    await this.#http.send("POST", `${this.#path}/move`, {
+      signal,
+      json: { from, to, overwrite },
+    })
+  }
+
+  /**
+   * Deletes a file or an empty directory. With `recursive`, it deletes a
+   * directory and everything in it.
+   */
+  async delete(path: string, options: DeleteFileOptions = {}): Promise<void> {
+    const { recursive, signal } = options
+    await this.#http.send("DELETE", this.#path, {
+      signal,
+      query: { path, recursive: recursive ? "true" : undefined },
+    })
   }
 }

@@ -12,6 +12,7 @@ tags:
   - name: Snapshots
   - name: Commands
   - name: Files
+  - name: System
   - name: Previews
   - name: Usage
 paths:
@@ -693,6 +694,285 @@ paths:
           $ref: "#/components/responses/NotRunning"
         "429":
           $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+    delete:
+      operationId: deleteFile
+      tags:
+        - Files
+      summary: Delete a file or directory
+      description: Deletes a file or an empty directory. With `recursive`, it deletes a directory and everything in it. This can't be undone. Deleting a link leaves what it points to.
+      parameters:
+        - name: recursive
+          in: query
+          description: Delete a directory that isn't empty, too.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "204":
+          description: It is deleted.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/files/list:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+      - name: path
+        in: query
+        required: true
+        description: The directory's absolute path in the sandbox.
+        schema:
+          type: string
+          examples:
+            - /workspace
+    get:
+      operationId: listFiles
+      tags:
+        - Files
+      summary: List a directory
+      description: Shows what is in a directory, sorted by name, hidden files included. It doesn't look into the directories in it. At most 10,000 entries.
+      responses:
+        "200":
+          description: What is in it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryListing"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/files/info:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+      - $ref: "#/components/parameters/FilePath"
+    get:
+      operationId: getFileInfo
+      tags:
+        - Files
+      summary: Get a file's details
+      description: Shows the type, size and permissions of a file or directory, and when it changed, without its contents.
+      responses:
+        "200":
+          description: Its details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileInfo"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/files/directories:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    post:
+      operationId: createDirectory
+      tags:
+        - Files
+      summary: Create a directory
+      description: Creates a directory, and the ones above it that are missing. If the directory is already there, nothing changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - path
+              properties:
+                path:
+                  type: string
+                  description: The new directory's absolute path.
+                  examples:
+                    - /workspace/src
+      responses:
+        "204":
+          description: The directory is there.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Something is already at that path (`file_exists`), or the sandbox is still starting or has stopped (`sandbox_not_running`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: file_exists
+                  message: Something is already at that path
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/files/move:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    post:
+      operationId: moveFile
+      tags:
+        - Files
+      summary: Move or rename a file or directory
+      description: Moves a file or a directory with everything in it. `to` is its whole new path, not the directory it goes into. Missing directories are created.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - from
+                - to
+              properties:
+                from:
+                  type: string
+                  description: The absolute path it has.
+                  examples:
+                    - /workspace/draft.md
+                to:
+                  type: string
+                  description: The absolute path it gets.
+                  examples:
+                    - /workspace/docs/guide.md
+                overwrite:
+                  type: boolean
+                  default: false
+                  description: Replace a file that is already at `to`. A directory that isn't empty is never replaced.
+      responses:
+        "204":
+          description: It is moved.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Something is already at that path (`file_exists`), or the sandbox is still starting or has stopped (`sandbox_not_running`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: file_exists
+                  message: Something is already at that path
+        "429":
+          $ref: "#/components/responses/LimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/system:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    get:
+      operationId: getSystem
+      tags:
+        - System
+      summary: Look at the running machine
+      description: "Shows how much CPU, memory and disk the sandbox uses, its processes and the ports they listen on, as they are now. At most 500 processes, the busiest first. Asking doesn't count as use: it doesn't resume a paused sandbox, and doesn't keep a running one from pausing."
+      responses:
+        "200":
+          description: The machine now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/System"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/processes/{pid}/kill:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+      - name: pid
+        in: path
+        required: true
+        description: The process's ID in the sandbox.
+        schema:
+          type: integer
+          minimum: 2
+          examples:
+            - 42
+    post:
+      operationId: killProcess
+      tags:
+        - System
+      summary: Stop a process
+      description: Sends a signal to one process, whoever started it, and gives it a second to end. A process can handle SIGTERM and go on; SIGKILL ends it. To stop a detached command with everything it started, [stop the command](/guides/commands).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                signal:
+                  type: string
+                  enum:
+                    - SIGTERM
+                    - SIGINT
+                    - SIGKILL
+                  default: SIGTERM
+                  description: The signal to send.
+      responses:
+        "204":
+          description: The signal is sent.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
         "502":
           $ref: "#/components/responses/ProviderError"
   /v1/sandboxes/{id}/previews:
@@ -1473,6 +1753,210 @@ components:
         access: workspace
         ownerId: null
         url: https://3000-7f3a9c2e41b85d06a1f4e93b-c81d5e07b2f649a3de10758c.crablet.net
+    FileInfo:
+      type: object
+      required:
+        - name
+        - path
+        - type
+        - size
+        - mode
+        - modifiedAt
+        - linkTarget
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+          description: Its absolute path.
+        type:
+          type: string
+          enum:
+            - file
+            - directory
+            - other
+          description: What it is, or what it links to. `other` is a device, a socket, or a link to nothing.
+        size:
+          type:
+            - integer
+            - "null"
+          description: In bytes. `null` unless it is a file.
+        mode:
+          type: string
+          description: Its permissions in octal.
+        modifiedAt:
+          type: string
+          format: date-time
+          description: When its contents last changed.
+        linkTarget:
+          type:
+            - string
+            - "null"
+          description: Where it points, if it is a symbolic link.
+      example:
+        name: app.py
+        path: /workspace/app.py
+        type: file
+        size: 1204
+        mode: "0644"
+        modifiedAt: 2026-12-27T12:00:00.000Z
+        linkTarget: null
+    DirectoryListing:
+      type: object
+      required:
+        - path
+        - entries
+        - truncated
+      properties:
+        path:
+          type: string
+          description: The directory's path.
+        entries:
+          type: array
+          description: What is in it, sorted by name.
+          items:
+            $ref: "#/components/schemas/FileInfo"
+        truncated:
+          type: boolean
+          description: Whether there is more than these 10,000 entries. See the rest with a command, such as `find`.
+      example:
+        path: /workspace
+        entries:
+          - name: app.py
+            path: /workspace/app.py
+            type: file
+            size: 1204
+            mode: "0644"
+            modifiedAt: 2026-12-27T12:00:00.000Z
+            linkTarget: null
+        truncated: false
+    System:
+      type: object
+      required:
+        - cpu
+        - memory
+        - disk
+        - uptimeSeconds
+        - processCount
+        - processes
+        - ports
+      properties:
+        cpu:
+          type: object
+          required:
+            - count
+            - percent
+          properties:
+            count:
+              type: integer
+              description: Its vCPUs.
+            percent:
+              type: number
+              description: How busy they are. 100 is all of them together.
+        memory:
+          type: object
+          required:
+            - totalBytes
+            - usedBytes
+          properties:
+            totalBytes:
+              type: integer
+            usedBytes:
+              type: integer
+              description: Without what the system can free at any time.
+        disk:
+          type: object
+          required:
+            - totalBytes
+            - usedBytes
+          properties:
+            totalBytes:
+              type: integer
+            usedBytes:
+              type: integer
+        uptimeSeconds:
+          type: integer
+          description: How long the machine has run since it started or resumed.
+        processCount:
+          type: integer
+          description: How many processes there are.
+        processes:
+          type: array
+          description: The busiest first, at most 500.
+          items:
+            type: object
+            required:
+              - pid
+              - parentPid
+              - user
+              - command
+              - cpuPercent
+              - memoryBytes
+              - startedAt
+            properties:
+              pid:
+                type: integer
+              parentPid:
+                type: integer
+                description: The process that started it.
+              user:
+                type: string
+              command:
+                type: string
+                description: Its command line. A very long one is cut off.
+              cpuPercent:
+                type: number
+                description: 100 is one vCPU, so it can be more than that.
+              memoryBytes:
+                type: integer
+              startedAt:
+                type: string
+                format: date-time
+                description: When it started.
+        ports:
+          type: array
+          description: The TCP ports that something listens on.
+          items:
+            type: object
+            required:
+              - port
+              - localOnly
+              - pid
+            properties:
+              port:
+                type: integer
+              localOnly:
+                type: boolean
+                description: Whether it only listens on localhost. A preview can't reach it then.
+              pid:
+                type:
+                  - integer
+                  - "null"
+                description: The process that listens, if that can be told.
+      example:
+        cpu:
+          count: 2
+          percent: 12.5
+        memory:
+          totalBytes: 4123168768
+          usedBytes: 512458752
+        disk:
+          totalBytes: 9820000256
+          usedBytes: 1204224000
+        uptimeSeconds: 312
+        processCount: 1
+        processes:
+          - pid: 42
+            parentPid: 1
+            user: root
+            command: node server.js
+            cpuPercent: 25
+            memoryBytes: 83886080
+            startedAt: 2026-12-27T12:00:00.000Z
+        ports:
+          - port: 3000
+            localOnly: false
+            pid: 42
     Usage:
       type: object
       required:
@@ -1567,6 +2051,7 @@ components:
                 - not_found
                 - sandbox_not_running
                 - sandbox_not_paused
+                - file_exists
                 - file_too_large
                 - sandbox_limit_reached
                 - snapshot_limit_reached

@@ -13,7 +13,9 @@ import type {
   RequestOptions,
   SandboxInfo,
   SandboxStatus,
+  Signal,
   SnapshotInfo,
+  System,
 } from "./types.ts"
 
 export interface StartOptions extends RequestOptions {
@@ -128,6 +130,31 @@ export class SandboxRef {
    */
   openTerminal(options: TerminalOptions = {}): Promise<Terminal> {
     return openTerminal(this.#http, this.id, options)
+  }
+
+  /**
+   * What the machine is doing: CPU, memory, disk, processes and the ports that
+   * something listens on. This doesn't count as using the sandbox, so watching
+   * one doesn't keep it from pausing. It throws while the sandbox is paused.
+   */
+  system(options: RequestOptions = {}): Promise<System> {
+    return this.#http.json("GET", `${this.#path}/system`, options)
+  }
+
+  /**
+   * Sends a signal to any process in it, by the `pid` that `system()` gives,
+   * and waits up to a second for it to end. For a command that you started,
+   * use `command.kill()`, which also reaches what the command started.
+   */
+  async killProcess(
+    pid: number,
+    signal: Signal = "SIGTERM",
+    options: RequestOptions = {}
+  ): Promise<void> {
+    await this.#http.send("POST", `${this.#path}/processes/${pid}/kill`, {
+      ...options,
+      json: { signal },
+    })
   }
 
   /**

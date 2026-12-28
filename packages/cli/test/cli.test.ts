@@ -382,6 +382,62 @@ describe("cp", () => {
   })
 })
 
+describe("file", () => {
+  test("lists, prints, creates, moves and deletes", async () => {
+    const { id } = api.add()
+    await writeFile(api.path("/workspace/a.txt"), "hello")
+    await crablet(["file", "mkdir", `${id}:docs/old`])
+
+    const lines = (await crablet(["file", "ls", id])).stdout.split("\n")
+    expect(lines[0]).toMatch(/^MODE +SIZE +MODIFIED +NAME$/)
+    expect(lines[1]).toMatch(/^0\d{3} +5 B .* a\.txt$/)
+    expect(lines[2]).toMatch(/^0\d{3} +- .* docs\/$/)
+    const one = await crablet(["file", "list", `${id}:a.txt`, "--json"])
+    expect(JSON.parse(one.stdout).entries).toMatchObject([{ size: 5 }])
+    expect((await crablet(["file", "cat", `${id}:a.txt`])).stdout).toBe("hello")
+
+    // Into a folder, and then under a new name.
+    await crablet(["file", "mv", `${id}:a.txt`, "docs/"])
+    await crablet(["file", "mv", `${id}:docs/a.txt`, `${id}:/workspace/b.txt`])
+    expect(await readdir(api.path("/workspace"))).toEqual(["b.txt", "docs"])
+
+    await writeFile(api.path("/workspace/c.txt"), "c")
+    const move = ["file", "mv", `${id}:c.txt`, "b.txt"]
+    expect(await crablet(move)).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining("--overwrite"),
+    })
+    expect((await crablet([...move, "--overwrite"])).exitCode).toBe(0)
+
+    await crablet(["file", "rm", "-r", `${id}:docs`, `${id}:b.txt`])
+    expect(await readdir(api.path("/workspace"))).toEqual([])
+  })
+
+  test("needs paths in one sandbox", async () => {
+    const [one, two] = [api.add().id, api.add().id]
+    expect(await crablet(["file", "rm", `${one}:a`, "b"])).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('"b" doesn\'t say which sandbox'),
+    })
+    expect(
+      (await crablet(["file", "mv", `${one}:a`, `${two}:a`])).stderr
+    ).toMatch("same sandbox")
+    expect(api.requests).toEqual([])
+  })
+})
+
+test("top shows the machine, and kill takes a PID", async () => {
+  const { id } = api.add()
+  const { stdout } = await crablet(["top", id])
+  expect(stdout).toMatch(/^CPU: +12% of 2 vCPU$/m)
+  expect(stdout).toMatch(/^Memory: +1\.2 GB of 4\.0 GB$/m)
+  expect(stdout).toMatch(/^Ports: +3000, 5432 \(localhost only\)$/m)
+  expect(stdout).toMatch(/^42 +root +24\.8% +90\.0 MB +npm start$/m)
+  const killed = await crablet(["kill", id, "42", "-s", "SIGKILL"])
+  expect(killed.exitCode).toBe(0)
+  expect(api.killed).toEqual([["42", "SIGKILL"]])
+})
+
 describe("the API key", () => {
   const signedOut = { CRABLET_API_KEY: undefined }
   const file = () => path.join(here, "config/crablet/config.json")

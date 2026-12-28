@@ -69,6 +69,19 @@ const text = await sandbox.files.readText("/workspace/app.py")
 const bytes = await sandbox.files.read("/workspace/chart.png")
 ```
 
+Look around, and change what is there, anywhere on the disk:
+
+```ts
+const { entries } = await sandbox.files.list("/workspace")
+for (const file of entries) console.log(file.type, file.size, file.path)
+
+await sandbox.files.mkdir("/workspace/docs")
+await sandbox.files.move("/workspace/draft.md", "/workspace/docs/guide.md")
+await sandbox.files.delete("/workspace/node_modules", { recursive: true })
+```
+
+`info()` describes one path. `move()` throws an `ApiError` with the code `file_exists` when something is already there, unless you pass `overwrite: true`.
+
 For files that are too big for memory, `write()` takes a stream and `readStream()` gives one:
 
 ```ts
@@ -81,6 +94,18 @@ await sandbox.run("tar -xzf /tmp/code.tgz")
 const { stream } = await sandbox.files.readStream("/workspace/video.mp4")
 await pipeline(stream, createWriteStream("video.mp4"))
 ```
+
+## See what the machine is doing
+
+```ts
+const { cpu, memory, processes, ports } = await sandbox.system()
+console.log(cpu.percent, memory.usedBytes, ports)
+
+const server = processes.find((process) => process.command.includes("vite"))
+if (server) await sandbox.killProcess(server.pid)
+```
+
+`system()` doesn't count as use, so you can watch a sandbox without keeping it from pausing. While it is paused, the call throws.
 
 ## Secrets and network rules
 

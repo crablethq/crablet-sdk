@@ -17,6 +17,7 @@ import { VERSION } from "./version.ts"
 const HINTS: Record<string, string> = {
   unauthorized: "Run crablet login again, or check CRABLET_API_KEY.",
   sandbox_limit_reached: "See what is live with crablet list.",
+  file_exists: "crablet file move --overwrite replaces it.",
   sandbox_not_paused: "See its status with crablet get.",
   sandbox_not_running:
     "See its status with crablet get. If it is paused: crablet resume.",

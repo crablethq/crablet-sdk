@@ -4,9 +4,12 @@ import type * as api from "./generated/types.gen.ts"
 
 export type {
   CommandResult,
+  DirectoryListing,
+  FileInfo,
   Network,
   NetworkRules,
   Preview,
+  System,
   Usage,
 } from "./generated/types.gen.ts"
 
@@ -22,6 +25,9 @@ export type SnapshotInfo = api.Snapshot
 /** A detached command as the API describes it, with its recent output. */
 export type CommandInfo = api.Command
 export type CommandStatus = CommandInfo["status"]
+
+export type Process = api.System["processes"][number]
+export type ListeningPort = api.System["ports"][number]
 
 export type Signal = "SIGTERM" | "SIGINT" | "SIGKILL"
 

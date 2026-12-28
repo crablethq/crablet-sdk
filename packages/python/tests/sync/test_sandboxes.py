@@ -6,8 +6,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from server import (
+    FILE,
     SANDBOX,
     SNAPSHOT,
+    SYSTEM,
     Api,
     answers,
     raw,
@@ -122,6 +124,52 @@ def test_files(api: Api) -> None:
             assert sum([len(chunk) for chunk in chunks]) == 100_000
     assert parse_qs(urlsplit(api.requests[0].path).query) == {"path": ["/a b"]}
     assert [request.body for request in api.requests[:2]] == [b"from file", b"onetwo"]
+
+
+def test_browses_and_changes_files(api: Api) -> None:
+    listing = {"path": "/workspace", "entries": [FILE], "truncated": False}
+    api.expect(
+        answers("DirectoryListing", listing),
+        answers("FileInfo", FILE),
+        *[raw(204)] * 5,
+    )
+    with client(api) as crablet:
+        files = crablet.sandbox("sbx_1").files
+        found = files.list("/workspace")
+        assert found.entries == [files.info("/workspace/app.py")]
+        assert found.entries[0].modified_at.year == 2026
+        files.mkdir("/a b")
+        files.move("/a b", "/c")
+        files.move("/c", "/d", overwrite=True)
+        files.delete("/d")
+        files.delete("/e", recursive=True)
+    assert api.requests[2].json == {"path": "/a b"}
+    assert api.requests[3].json == {"from": "/a b", "to": "/c", "overwrite": False}
+    assert api.requests[4].json["overwrite"] is True
+    path = "/v1/sandboxes/sbx_1/files"
+    assert [urlsplit(line).path for line in api.seen] == [
+        f"GET {path}/list",
+        f"GET {path}/info",
+        f"POST {path}/directories",
+        f"POST {path}/move",
+        f"POST {path}/move",
+        f"DELETE {path}",
+        f"DELETE {path}",
+    ]
+    assert parse_qs(urlsplit(api.requests[5].path).query) == {"path": ["/d"]}
+    assert parse_qs(urlsplit(api.requests[6].path).query)["recursive"] == ["true"]
+
+
+def test_looks_at_the_machine(api: Api) -> None:
+    api.expect(answers("System", SYSTEM), raw(204))
+    with client(api) as crablet:
+        ref = crablet.sandbox("sbx_1")
+        system = ref.system()
+        assert system.memory.used_bytes == 1024
+        assert system.ports[0].pid == system.processes[0].pid == 42
+        ref.kill_process(42, "SIGKILL")
+    assert api.requests[1].json == {"signal": "SIGKILL"}
+    assert api.seen[1] == "POST /v1/sandboxes/sbx_1/processes/42/kill"
 
 
 def test_previews(api: Api) -> None:

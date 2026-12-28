@@ -8,7 +8,7 @@ import httpx
 
 from .._errors import ConnectionError
 from .._io_async import FileData
-from .._types import WrittenFile, parse
+from .._types import DirectoryListing, FileInfo, WrittenFile, parse
 from ._http import AsyncHttp
 
 
@@ -56,3 +56,45 @@ class AsyncFiles:
                 yield response.aiter_bytes()
             except httpx.TransportError as error:
                 raise ConnectionError("The download was cut off") from error
+
+    async def list(self, path: str) -> DirectoryListing:
+        """What is in a directory, hidden files too, sorted by name. Of more than
+        10,000 it gives the first ones, and ``truncated`` is true."""
+        return parse(
+            DirectoryListing,
+            await self._http.json("GET", f"{self._path}/list", query={"path": path}),
+        )
+
+    async def info(self, path: str) -> FileInfo:
+        """What is at a path: its type, size, permissions and when it changed.
+        Raises an ``ApiError`` with the code ``not_found`` if there is nothing."""
+        return parse(
+            FileInfo,
+            await self._http.json("GET", f"{self._path}/info", query={"path": path}),
+        )
+
+    async def mkdir(self, path: str) -> None:
+        """Creates a directory, and the ones above it. It can be there already."""
+        await self._http.json(
+            "POST", f"{self._path}/directories", json={"path": path}, repeatable=True
+        )
+
+    async def move(self, source: str, target: str, *, overwrite: bool = False) -> None:
+        """Moves or renames a file or a directory. ``target`` is its new path,
+        whose directory is created. If something is there already, this raises an
+        ``ApiError`` with the code ``file_exists``, unless you pass
+        ``overwrite=True``."""
+        await self._http.json(
+            "POST",
+            f"{self._path}/move",
+            json={"from": source, "to": target, "overwrite": overwrite},
+        )
+
+    async def delete(self, path: str, *, recursive: bool = False) -> None:
+        """Deletes a file or an empty directory. With ``recursive=True``, it
+        deletes a directory and everything in it."""
+        await self._http.json(
+            "DELETE",
+            self._path,
+            query={"path": path, "recursive": "true" if recursive else None},
+        )

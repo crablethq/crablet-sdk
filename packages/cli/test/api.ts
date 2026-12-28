@@ -2,7 +2,16 @@
 // in this computer's bash.
 
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
 import {
   createServer,
   type IncomingMessage,
@@ -26,6 +35,29 @@ export const API_KEY = "crb_right"
 /** What a login in the browser makes. */
 export const LOGIN_KEY = "crb_from_login"
 const CODE = "BCDF-GHJK"
+
+const SYSTEM = {
+  cpu: { count: 2, percent: 12.4 },
+  memory: { totalBytes: 4e9, usedBytes: 1.2e9 },
+  disk: { totalBytes: 8e9, usedBytes: 5e8 },
+  uptimeSeconds: 120,
+  processCount: 1,
+  processes: [
+    {
+      pid: 42,
+      parentPid: 1,
+      user: "root",
+      command: "npm start",
+      cpuPercent: 24.8,
+      memoryBytes: 9e7,
+      startedAt: "2026-12-28T08:00:00.000Z",
+    },
+  ],
+  ports: [
+    { port: 3000, localOnly: false, pid: 42 },
+    { port: 5432, localOnly: true, pid: null },
+  ],
+}
 
 interface Sandbox {
   id: string
@@ -63,6 +95,8 @@ export class FakeApi {
   login: { device?: string } | null = null
   readonly endedKeys: string[] = []
   readonly commands: CommandInput[] = []
+  /** Processes that were stopped by their PID. */
+  readonly killed: [pid: string, signal: string][] = []
   readonly #execs = new Map<string, Exec>()
 
   async listen() {
@@ -174,7 +208,7 @@ export class FakeApi {
 
     const key = request.headers.authorization?.replace("Bearer ", "")
     if (key !== API_KEY && key !== LOGIN_KEY) return fail(401, "unauthorized")
-    const [, , kind, id, part, execId, action] = url.pathname.split("/")
+    const [, , kind, id, part, item, action] = url.pathname.split("/")
     if (kind !== "sandboxes") return fail(404, "not_found")
 
     if (!id) {
@@ -204,7 +238,54 @@ export class FakeApi {
       return json(200, this.#info(sandbox))
     }
     if (part === "exec") return json(202, { execId: this.#start(input()) })
+    if (part === "system") return json(200, SYSTEM)
+    if (part === "processes") {
+      this.killed.push([item!, input().signal])
+      return response.writeHead(204).end()
+    }
     if (part === "files") {
+      const describe = async (at: string) => {
+        const info = await stat(this.path(at)).catch(() => null)
+        return (
+          info && {
+            name: path.basename(at),
+            path: at,
+            type: info.isDirectory() ? "directory" : "file",
+            size: info.isDirectory() ? null : info.size,
+            mode: (info.mode & 0o7777).toString(8).padStart(4, "0"),
+            modifiedAt: info.mtime,
+            linkTarget: null,
+          }
+        )
+      }
+      if (item === "directories") {
+        await mkdir(this.path(input().path), { recursive: true })
+        return response.writeHead(204).end()
+      }
+      if (item === "move") {
+        const { from, to, overwrite } = input()
+        if (!overwrite && (await describe(to))) return fail(409, "file_exists")
+        await mkdir(path.dirname(this.path(to)), { recursive: true })
+        await rename(this.path(from), this.path(to))
+        return response.writeHead(204).end()
+      }
+      const at = url.searchParams.get("path")!
+      if (item) {
+        const info = await describe(at)
+        if (!info) return fail(404, "not_found")
+        if (item === "info") return json(200, info)
+        if (info.type === "file") return fail(400, "invalid_request")
+        const names = (await readdir(this.path(at))).sort()
+        const entries = await Promise.all(
+          names.map((name) => describe(path.posix.join(at, name)))
+        )
+        return json(200, { path: at, entries, truncated: false })
+      }
+      if (request.method === "DELETE") {
+        const recursive = url.searchParams.get("recursive") === "true"
+        await rm(this.path(at), { recursive })
+        return response.writeHead(204).end()
+      }
       const file = this.path(url.searchParams.get("path")!)
       if (request.method === "PUT") {
         await mkdir(path.dirname(file), { recursive: true })
@@ -218,7 +299,7 @@ export class FakeApi {
         .end(bytes)
     }
 
-    const exec = this.#execs.get(execId ?? "")
+    const exec = this.#execs.get(item ?? "")
     if (part !== "execs" || !exec) return fail(404, "not_found")
     if (action === "kill") {
       kill(exec.child, input().signal)
@@ -226,7 +307,7 @@ export class FakeApi {
     }
     if (action !== "stream")
       return json(200, {
-        execId,
+        execId: item,
         ...(exec.end ?? { status: "running", exitCode: null }),
         stdout: "",
         stderr: "",

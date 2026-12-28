@@ -12,7 +12,7 @@ import { pipeline } from "node:stream/promises"
 import { text } from "node:stream/consumers"
 import { createGzip } from "node:zlib"
 
-import type { CommandResult, SandboxRef } from "@crablethq/sdk"
+import { ApiError, type CommandResult, type SandboxRef } from "@crablethq/sdk"
 
 import { CliError } from "./errors.ts"
 import { quote } from "./parse.ts"
@@ -188,12 +188,17 @@ export async function kindOf(
   sandbox: SandboxRef,
   target: string
 ): Promise<"folder" | "file" | null> {
-  const word = quote(target)
-  const { stdout } = await must(
-    sandbox,
-    `if [ -d ${word} ]; then echo folder; elif [ -e ${word} ]; then echo file; fi`
-  )
-  return (stdout.trim() || null) as "folder" | "file" | null
+  try {
+    const { type } = await sandbox.files.info(target)
+    return type === "directory" ? "folder" : "file"
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "not_found") {
+      // It says the same of a sandbox that isn't there.
+      await sandbox.get()
+      return null
+    }
+    throw error
+  }
 }
 
 export async function uploadFile(

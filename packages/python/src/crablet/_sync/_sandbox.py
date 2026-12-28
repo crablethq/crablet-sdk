@@ -7,7 +7,15 @@ from urllib.parse import quote
 
 from .._errors import CommandLostError, CommandTimeoutError, CrabletError
 from .._io_sync import After, finish, sleep
-from .._types import CommandResult, SandboxInfo, SandboxStatus, SnapshotInfo, parse
+from .._types import (
+    CommandResult,
+    SandboxInfo,
+    SandboxStatus,
+    Signal,
+    SnapshotInfo,
+    System,
+    parse,
+)
 from ._command import Command
 from ._files import Files
 from ._http import Http
@@ -100,6 +108,20 @@ class SandboxRef:
         """Connects to the sandbox's interactive shell. Needs
         ``pip install 'crablet[terminal]'``."""
         return open_terminal(self._http, self.id, cols, rows)
+
+    def system(self) -> System:
+        """What the machine is doing: CPU, memory, disk, processes and the ports
+        that something listens on. This doesn't count as using the sandbox, so
+        watching one doesn't keep it from pausing. It raises an ``ApiError`` while
+        the sandbox is paused."""
+        return parse(System, self._http.json("GET", f"{self._path}/system"))
+
+    def kill_process(self, pid: int, signal: Signal = "SIGTERM") -> None:
+        """Sends a signal to any process in it, by the ``pid`` that ``system()``
+        gives, and waits up to a second for it to end. For a command that you
+        started, use ``command.kill()``, which also reaches what the command
+        started."""
+        self._http.json("POST", f"{self._path}/processes/{pid}/kill", json={"signal": signal})
 
     def snapshot(self, *, name: str | None = None) -> SnapshotInfo:
         """Saves its files. It keeps running. Start others from them with

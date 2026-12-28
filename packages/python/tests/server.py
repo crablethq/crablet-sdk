@@ -51,6 +51,34 @@ SNAPSHOT = {
     "createdAt": NOW,
     "expiresAt": "2027-01-27T08:00:00.000Z",
 }
+FILE = {
+    "name": "app.py",
+    "path": "/workspace/app.py",
+    "type": "file",
+    "size": 11,
+    "mode": "0644",
+    "modifiedAt": NOW,
+    "linkTarget": None,
+}
+SYSTEM = {
+    "cpu": {"count": 2, "percent": 12.5},
+    "memory": {"totalBytes": 4096, "usedBytes": 1024},
+    "disk": {"totalBytes": 8192, "usedBytes": 2048},
+    "uptimeSeconds": 60,
+    "processCount": 1,
+    "processes": [
+        {
+            "pid": 42,
+            "parentPid": 1,
+            "user": "root",
+            "command": "npm start",
+            "cpuPercent": 25,
+            "memoryBytes": 512,
+            "startedAt": NOW,
+        }
+    ],
+    "ports": [{"port": 3000, "localOnly": False, "pid": 42}],
+}
 COMMAND = {"execId": "exec_1", "status": "exited", "exitCode": 143, "stdout": "", "stderr": ""}
 
 

@@ -1,4 +1,4 @@
-// run, exec, logs, kill
+// run, exec, logs, top, kill
 
 import { randomUUID } from "node:crypto"
 
@@ -13,7 +13,18 @@ import {
   signalExitCode,
   type StopSignal,
 } from "../follow.ts"
-import { ending, note, print, printJson, warn, write } from "../output.ts"
+import {
+  bytes,
+  details,
+  ending,
+  note,
+  print,
+  printJson,
+  span,
+  table,
+  warn,
+  write,
+} from "../output.ts"
 import { parseEnv, toCommand, WORKSPACE_DIR } from "../parse.ts"
 import {
   addSandboxOptions,
@@ -228,12 +239,54 @@ async function logs(
   )
 }
 
+async function top(id: string, { json }: { json?: boolean }) {
+  const system = await (await client()).sandbox(id).system()
+  if (json) return printJson(system)
+  const { cpu, memory, disk, processes, ports } = system
+  const space = ({ usedBytes, totalBytes }: typeof memory) =>
+    `${bytes(usedBytes)} of ${bytes(totalBytes)}`
+  await print(
+    details({
+      CPU: `${Math.round(cpu.percent)}% of ${cpu.count} vCPU`,
+      Memory: space(memory),
+      Disk: space(disk),
+      Up: span(system.uptimeSeconds * 1000),
+      Ports:
+        ports
+          .map(({ port, localOnly }) =>
+            localOnly ? `${port} (localhost only)` : port
+          )
+          .join(", ") || "none",
+    })
+  )
+  await print("")
+  const width = process.stdout.isTTY ? process.stdout.columns : Infinity
+  const lines = table(
+    ["PID", "USER", "CPU", "MEMORY", "COMMAND"],
+    processes.map((process) => [
+      String(process.pid),
+      process.user,
+      `${process.cpuPercent.toFixed(1)}%`,
+      bytes(process.memoryBytes),
+      process.command,
+    ])
+  )
+  for (const line of lines.split("\n")) await print(line.slice(0, width))
+}
+
 async function kill(
   id: string,
   commandId: string,
   options: { signal: "SIGTERM" | "SIGINT" | "SIGKILL"; json?: boolean }
 ) {
-  const command = (await client()).sandbox(id).command(commandId)
+  const sandbox = (await client()).sandbox(id)
+  if (/^\d+$/.test(commandId)) {
+    const pid = Number(commandId)
+    await sandbox.killProcess(pid, options.signal)
+    if (options.json) return printJson({ pid, signal: options.signal })
+    return note(`Sent ${options.signal} to process ${pid}.`)
+  }
+  const command = sandbox.command(commandId)
   const { status, exitCode } = await command.kill(options.signal)
   if (options.json) return printJson({ commandId, status, exitCode })
   if (status === "running") warn("It still runs. To force it: --signal SIGKILL")
@@ -318,11 +371,23 @@ Examples:
     .action(logs)
 
   program
-    .command("kill")
-    .summary("Stop a command")
-    .description("Stop a command and what it started. The sandbox carries on.")
+    .command("top")
+    .summary("Show what a sandbox is doing")
+    .description(
+      "Show a sandbox's CPU, memory and disk, the ports that something listens on, and its processes, the busiest first. This doesn't count as using it, so it still pauses when idle."
+    )
     .argument("<sandbox>", "the sandbox's ID")
-    .argument("<command>", "the command's ID, from exec --detach")
+    .option("--json", "print JSON")
+    .action(top)
+
+  program
+    .command("kill")
+    .summary("Stop a command or a process")
+    .description(
+      "Stop a command and what it started, or any one process by its PID from crablet top. The sandbox carries on."
+    )
+    .argument("<sandbox>", "the sandbox's ID")
+    .argument("<command>", "the command's ID, from exec --detach, or a PID")
     .addOption(
       new Option("-s, --signal <signal>", "what to send")
         .choices(["SIGTERM", "SIGINT", "SIGKILL"])

@@ -61,7 +61,7 @@ export function details(values: Record<string, string | null>): string {
 }
 
 /** `45s`, `12m`, `3h`, `29d`: the biggest unit is enough. */
-function span(ms: number): string {
+export function span(ms: number): string {
   const seconds = Math.round(ms / 1000)
   if (seconds < 60) return `${seconds}s`
   if (seconds < 3570) return `${Math.round(seconds / 60)}m`

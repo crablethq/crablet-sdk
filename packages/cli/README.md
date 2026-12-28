@@ -65,6 +65,27 @@ After 10 minutes without use, the sandbox pauses: its files are kept for 30 days
 
 `cp` works like `cp -r`: a source goes into a folder that exists, and `folder/.` means what is in the folder. `-` is stdin or stdout.
 
+## Look around in the files
+
+```bash
+crablet file list $id              # /workspace, or $id:/etc for another folder
+crablet file cat $id:app.py
+crablet file mkdir $id:docs
+crablet file move $id:draft.md docs/guide.md
+crablet file delete -r $id:node_modules
+```
+
+`ls`, `mv` and `rm` work here too. They are behind `file` because `crablet ls` and `crablet rm` are about whole sandboxes.
+
+## See what it is doing
+
+```bash
+crablet top $id         # CPU, memory, disk, open ports and processes
+crablet kill $id 1234   # stop a process by its PID
+```
+
+`top` doesn't count as use, so the sandbox still pauses when idle.
+
 ## Start a server and open it
 
 ```bash

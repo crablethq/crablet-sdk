@@ -20,7 +20,12 @@ export {
   ConnectionError,
   CrabletError,
 } from "./errors.ts"
-export { type FileData, type Files } from "./files.ts"
+export {
+  type DeleteFileOptions,
+  type FileData,
+  type Files,
+  type MoveOptions,
+} from "./files.ts"
 export { type CrabletOptions } from "./http.ts"
 export { type OpenPreviewOptions, type Previews } from "./previews.ts"
 export {

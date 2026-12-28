@@ -96,6 +96,19 @@ text = sandbox.files.read_text("/workspace/app.py")
 data = sandbox.files.read("/workspace/chart.png")
 ```
 
+Look around, and change what is there, anywhere on the disk:
+
+```python
+for file in sandbox.files.list("/workspace").entries:
+    print(file.type, file.size, file.path)
+
+sandbox.files.mkdir("/workspace/docs")
+sandbox.files.move("/workspace/draft.md", "/workspace/docs/guide.md")
+sandbox.files.delete("/workspace/node_modules", recursive=True)
+```
+
+`info()` describes one path. `move()` raises an `ApiError` with the code `file_exists` when something is already there, unless you pass `overwrite=True`.
+
 For files that are too big for memory, `write()` takes an open file or an iterable of bytes, and `stream()` gives the file in pieces:
 
 ```python
@@ -107,6 +120,19 @@ with sandbox.files.stream("/workspace/video.mp4") as chunks, open("video.mp4", "
     for chunk in chunks:
         video.write(chunk)
 ```
+
+## See what the machine is doing
+
+```python
+system = sandbox.system()
+print(system.cpu.percent, system.memory.used_bytes, system.ports)
+
+for process in system.processes:
+    if "vite" in process.command:
+        sandbox.kill_process(process.pid)
+```
+
+`system()` doesn't count as use, so you can watch a sandbox without keeping it from pausing. While it is paused, the call raises.
 
 ## Secrets and network rules
 

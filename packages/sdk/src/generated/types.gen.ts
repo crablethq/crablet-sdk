@@ -294,6 +294,119 @@ export type Preview = {
     url: string;
 };
 
+export type FileInfo = {
+    name: string;
+    /**
+     * Its absolute path.
+     */
+    path: string;
+    /**
+     * What it is, or what it links to. `other` is a device, a socket, or a link to nothing.
+     */
+    type: 'file' | 'directory' | 'other';
+    /**
+     * In bytes. `null` unless it is a file.
+     */
+    size: number | null;
+    /**
+     * Its permissions in octal.
+     */
+    mode: string;
+    /**
+     * When its contents last changed.
+     */
+    modifiedAt: string;
+    /**
+     * Where it points, if it is a symbolic link.
+     */
+    linkTarget: string | null;
+};
+
+export type DirectoryListing = {
+    /**
+     * The directory's path.
+     */
+    path: string;
+    /**
+     * What is in it, sorted by name.
+     */
+    entries: Array<FileInfo>;
+    /**
+     * Whether there is more than these 10,000 entries. See the rest with a command, such as `find`.
+     */
+    truncated: boolean;
+};
+
+export type System = {
+    cpu: {
+        /**
+         * Its vCPUs.
+         */
+        count: number;
+        /**
+         * How busy they are. 100 is all of them together.
+         */
+        percent: number;
+    };
+    memory: {
+        totalBytes: number;
+        /**
+         * Without what the system can free at any time.
+         */
+        usedBytes: number;
+    };
+    disk: {
+        totalBytes: number;
+        usedBytes: number;
+    };
+    /**
+     * How long the machine has run since it started or resumed.
+     */
+    uptimeSeconds: number;
+    /**
+     * How many processes there are.
+     */
+    processCount: number;
+    /**
+     * The busiest first, at most 500.
+     */
+    processes: Array<{
+        pid: number;
+        /**
+         * The process that started it.
+         */
+        parentPid: number;
+        user: string;
+        /**
+         * Its command line. A very long one is cut off.
+         */
+        command: string;
+        /**
+         * 100 is one vCPU, so it can be more than that.
+         */
+        cpuPercent: number;
+        memoryBytes: number;
+        /**
+         * When it started.
+         */
+        startedAt: string;
+    }>;
+    /**
+     * The TCP ports that something listens on.
+     */
+    ports: Array<{
+        port: number;
+        /**
+         * Whether it only listens on localhost. A preview can't reach it then.
+         */
+        localOnly: boolean;
+        /**
+         * The process that listens, if that can be told.
+         */
+        pid: number | null;
+    }>;
+};
+
 export type Usage = {
     /**
      * The start of this calendar month (UTC).
@@ -340,7 +453,7 @@ export type Error = {
         /**
          * What went wrong, for your program.
          */
-        code: 'invalid_request' | 'unauthorized' | 'forbidden' | 'not_found' | 'sandbox_not_running' | 'sandbox_not_paused' | 'file_too_large' | 'sandbox_limit_reached' | 'snapshot_limit_reached' | 'internal_error' | 'provider_error';
+        code: 'invalid_request' | 'unauthorized' | 'forbidden' | 'not_found' | 'sandbox_not_running' | 'sandbox_not_paused' | 'file_exists' | 'file_too_large' | 'sandbox_limit_reached' | 'snapshot_limit_reached' | 'internal_error' | 'provider_error';
         /**
          * What went wrong, for people. It can change.
          */
@@ -1034,6 +1147,69 @@ export type StopCommandResponses = {
 
 export type StopCommandResponse = StopCommandResponses[keyof StopCommandResponses];
 
+export type DeleteFileData = {
+    body?: never;
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * The file's absolute path in the sandbox.
+         */
+        path: string;
+        /**
+         * Delete a directory that isn't empty, too.
+         */
+        recursive?: boolean;
+    };
+    url: '/v1/sandboxes/{id}/files';
+};
+
+export type DeleteFileErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * The sandbox is still starting, or has stopped.
+     */
+    409: Error;
+    /**
+     * The workspace has as many live sandboxes as it may.
+     */
+    429: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type DeleteFileError = DeleteFileErrors[keyof DeleteFileErrors];
+
+export type DeleteFileResponses = {
+    /**
+     * It is deleted.
+     */
+    204: void;
+};
+
+export type DeleteFileResponse = DeleteFileResponses[keyof DeleteFileResponses];
+
 export type DownloadFileData = {
     body?: never;
     path: {
@@ -1167,6 +1343,355 @@ export type UploadFileResponses = {
 };
 
 export type UploadFileResponse = UploadFileResponses[keyof UploadFileResponses];
+
+export type ListFilesData = {
+    body?: never;
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * The directory's absolute path in the sandbox.
+         */
+        path: string;
+    };
+    url: '/v1/sandboxes/{id}/files/list';
+};
+
+export type ListFilesErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * The sandbox is still starting, or has stopped.
+     */
+    409: Error;
+    /**
+     * The workspace has as many live sandboxes as it may.
+     */
+    429: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type ListFilesError = ListFilesErrors[keyof ListFilesErrors];
+
+export type ListFilesResponses = {
+    /**
+     * What is in it.
+     */
+    200: DirectoryListing;
+};
+
+export type ListFilesResponse = ListFilesResponses[keyof ListFilesResponses];
+
+export type GetFileInfoData = {
+    body?: never;
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * The file's absolute path in the sandbox.
+         */
+        path: string;
+    };
+    url: '/v1/sandboxes/{id}/files/info';
+};
+
+export type GetFileInfoErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * The sandbox is still starting, or has stopped.
+     */
+    409: Error;
+    /**
+     * The workspace has as many live sandboxes as it may.
+     */
+    429: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type GetFileInfoError = GetFileInfoErrors[keyof GetFileInfoErrors];
+
+export type GetFileInfoResponses = {
+    /**
+     * Its details.
+     */
+    200: FileInfo;
+};
+
+export type GetFileInfoResponse = GetFileInfoResponses[keyof GetFileInfoResponses];
+
+export type CreateDirectoryData = {
+    body: {
+        /**
+         * The new directory's absolute path.
+         */
+        path: string;
+    };
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/files/directories';
+};
+
+export type CreateDirectoryErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * Something is already at that path (`file_exists`), or the sandbox is still starting or has stopped (`sandbox_not_running`).
+     */
+    409: Error;
+    /**
+     * The workspace has as many live sandboxes as it may.
+     */
+    429: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type CreateDirectoryError = CreateDirectoryErrors[keyof CreateDirectoryErrors];
+
+export type CreateDirectoryResponses = {
+    /**
+     * The directory is there.
+     */
+    204: void;
+};
+
+export type CreateDirectoryResponse = CreateDirectoryResponses[keyof CreateDirectoryResponses];
+
+export type MoveFileData = {
+    body: {
+        /**
+         * The absolute path it has.
+         */
+        from: string;
+        /**
+         * The absolute path it gets.
+         */
+        to: string;
+        /**
+         * Replace a file that is already at `to`. A directory that isn't empty is never replaced.
+         */
+        overwrite?: boolean;
+    };
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/files/move';
+};
+
+export type MoveFileErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * Something is already at that path (`file_exists`), or the sandbox is still starting or has stopped (`sandbox_not_running`).
+     */
+    409: Error;
+    /**
+     * The workspace has as many live sandboxes as it may.
+     */
+    429: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type MoveFileError = MoveFileErrors[keyof MoveFileErrors];
+
+export type MoveFileResponses = {
+    /**
+     * It is moved.
+     */
+    204: void;
+};
+
+export type MoveFileResponse = MoveFileResponses[keyof MoveFileResponses];
+
+export type GetSystemData = {
+    body?: never;
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/system';
+};
+
+export type GetSystemErrors = {
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * The sandbox is still starting, or has stopped.
+     */
+    409: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type GetSystemError = GetSystemErrors[keyof GetSystemErrors];
+
+export type GetSystemResponses = {
+    /**
+     * The machine now.
+     */
+    200: System;
+};
+
+export type GetSystemResponse = GetSystemResponses[keyof GetSystemResponses];
+
+export type KillProcessData = {
+    body?: {
+        /**
+         * The signal to send.
+         */
+        signal?: 'SIGTERM' | 'SIGINT' | 'SIGKILL';
+    };
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+        /**
+         * The process's ID in the sandbox.
+         */
+        pid: number;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/processes/{pid}/kill';
+};
+
+export type KillProcessErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * The sandbox is still starting, or has stopped.
+     */
+    409: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type KillProcessError = KillProcessErrors[keyof KillProcessErrors];
+
+export type KillProcessResponses = {
+    /**
+     * The signal is sent.
+     */
+    204: void;
+};
+
+export type KillProcessResponse = KillProcessResponses[keyof KillProcessResponses];
 
 export type ListPreviewsData = {
     body?: never;
