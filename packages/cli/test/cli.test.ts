@@ -15,7 +15,8 @@ import path from "node:path"
 import { text } from "node:stream/consumers"
 import { beforeEach, describe, expect, onTestFinished, test } from "vitest"
 
-import { API_KEY, FakeApi } from "./api.ts"
+import { browserCommand } from "../src/browser-login.ts"
+import { API_KEY, FakeApi, LOGIN_KEY } from "./api.ts"
 
 /** The source, or an executable made from it (scripts/build-executable.mjs). */
 const [PROGRAM, ...FIRST] = process.env.CRABLET_EXECUTABLE
@@ -385,7 +386,7 @@ describe("the API key", () => {
   const file = () => path.join(here, "config/crablet/config.json")
 
   test("is saved for its owner only, and used", async () => {
-    const { exitCode, stdout, stderr } = await crablet(["login"], {
+    const { exitCode, stdout, stderr } = await crablet(["login", "--api-key"], {
       env: signedOut,
       stdin: `${API_KEY}\n`,
     })
@@ -399,10 +400,18 @@ describe("the API key", () => {
 
     expect((await crablet(["logout"], { env: signedOut })).exitCode).toBe(0)
     await expect(stat(file())).rejects.toThrow("ENOENT")
+    // It may be used elsewhere.
+    expect(api.endedKeys).toEqual([])
+  })
+
+  test("can be an argument", async () => {
+    await crablet(["login", "--api-key", API_KEY], { env: signedOut })
+    const { exitCode } = await crablet(["status"], { env: signedOut })
+    expect(exitCode).toBe(0)
   })
 
   test("is only sent to the API it was saved for", async () => {
-    await crablet(["login"], { env: signedOut, stdin: API_KEY })
+    await crablet(["login", "--api-key"], { env: signedOut, stdin: API_KEY })
     const other = await new FakeApi().listen()
     const { stderr } = await crablet(["list"], {
       env: { ...signedOut, CRABLET_API_URL: other.url },
@@ -412,12 +421,69 @@ describe("the API key", () => {
   })
 
   test("isn't saved, or repeated, when it doesn't work", async () => {
-    const { exitCode, stdout, stderr } = await crablet(["login"], {
+    const { exitCode, stdout, stderr } = await crablet(["login", "--api-key"], {
       env: signedOut,
       stdin: "crb_wrong",
     })
     expect(exitCode).toBe(1)
     expect(stdout + stderr).not.toContain("crb_wrong")
+    await expect(stat(file())).rejects.toThrow("ENOENT")
+  })
+
+  test("can come from a login in the browser", async () => {
+    // A browser that only notes what it was to open.
+    const bin = path.join(here, "bin")
+    await mkdir(bin)
+    for (const name of ["open", "xdg-open"])
+      await writeFile(
+        path.join(bin, name),
+        `#!/bin/sh\necho "$1" > "${here}/opened"\n`,
+        { mode: 0o755 }
+      )
+    const env = {
+      ...signedOut,
+      PATH: `${bin}:${process.env.PATH}`,
+      DISPLAY: ":0",
+    }
+    api.loginAnswers = ["pending", 500, 429, "pending", "approved"]
+    const { exitCode, stdout, stderr } = await crablet(["login"], { env })
+    expect(exitCode).toBe(0)
+    expect(stdout).toBe("")
+    expect(stderr).toContain("BCDF-GHJK")
+    expect(stderr).toContain("Signed in to Acme")
+    expect(stderr).not.toContain(LOGIN_KEY)
+    expect(api.login).toEqual({ device: os.hostname() })
+    expect((await stat(file())).mode & 0o777).toBe(0o600)
+    await expect
+      .poll(() => readFile(path.join(here, "opened"), "utf8").catch(() => ""))
+      .toBe(`${api.url}/cli-login?code=BCDF-GHJK\n`)
+
+    expect((await crablet(["list"], { env })).exitCode).toBe(0)
+    const { stderr: out } = await crablet(["logout"], { env })
+    expect(out).toContain("The key is deleted")
+    expect(api.endedKeys).toEqual([LOGIN_KEY])
+    await expect(stat(file())).rejects.toThrow("ENOENT")
+  })
+
+  test("from a login is deleted once another replaces it", async () => {
+    api.loginAnswers = ["approved"]
+    await crablet(["login", "--no-browser"], { env: signedOut })
+    await crablet(["login", "--api-key"], { env: signedOut, stdin: API_KEY })
+    expect(api.endedKeys).toEqual([LOGIN_KEY])
+    await crablet(["logout"], { env: signedOut })
+    expect(api.endedKeys).toEqual([LOGIN_KEY])
+  })
+
+  test.each([
+    ["denied", "canceled in the browser"],
+    [404, "Nobody approved the login in time"],
+  ] as const)("isn't there when the answer is %s", async (answer, message) => {
+    api.loginAnswers = ["pending", answer]
+    const { exitCode, stderr } = await crablet(["login", "--no-browser"], {
+      env: signedOut,
+    })
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain(message)
     await expect(stat(file())).rejects.toThrow("ENOENT")
   })
 
@@ -467,4 +533,16 @@ test("a wrong command line ends with 2", async () => {
   for (const args of [[], ["nope"], ["get"], ["list", "--nope"]])
     expect((await crablet(args)).exitCode).toBe(2)
   expect((await crablet(["--help"])).exitCode).toBe(0)
+})
+
+test("a login opens a browser only where someone sees it", () => {
+  const windows = ["rundll32.exe", "url.dll,FileProtocolHandler"]
+  expect(browserCommand({}, "darwin", "")).toEqual(["open"])
+  expect(browserCommand({}, "win32", "")).toEqual(windows)
+  expect(browserCommand({}, "linux", "6.6-microsoft-WSL2")).toEqual(windows)
+  expect(browserCommand({ DISPLAY: ":0" }, "linux", "6.8")).toEqual([
+    "xdg-open",
+  ])
+  expect(browserCommand({}, "linux", "6.8")).toBeNull()
+  expect(browserCommand({ SSH_CONNECTION: "x" }, "darwin", "")).toBeNull()
 })

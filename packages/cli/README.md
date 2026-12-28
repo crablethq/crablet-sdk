@@ -28,7 +28,11 @@ crablet login
 
 `crablet update` gets the latest version, whichever way you installed it.
 
-Create an API key in the [dashboard](https://crablet.dev/dashboard/api-keys). `crablet login` saves it in a file that only you can read. In CI and for agents, set `CRABLET_API_KEY` instead. Copying folders needs `tar`, which macOS and most Linux systems have.
+`crablet login` opens your browser. Check that the page shows the same code as your terminal, pick a workspace and approve. That makes a new API key, which is saved in a file that only you can read. `crablet logout` deletes it.
+
+Over SSH, `login` prints an address to open on any computer. To sign in with a key you already have, use `crablet login --api-key`, which asks for it. In CI, set `CRABLET_API_KEY` instead.
+
+Copying folders needs `tar`, which macOS and most Linux systems have.
 
 ## Run something once
 
@@ -96,7 +100,7 @@ crablet create --secret api.example.com:X-Api-Key=EXAMPLE_KEY --allow-host "*.np
 - **`--json`** prints what the API answered. For `run` and `exec`, it is one object at the end, with `exitCode`, `stdout` and `stderr`.
 - **Exit codes.** `run`, `exec` and `logs -f` end with the command's own, or with 125 when Crablet itself failed. Other commands end with 1 when they fail. A wrong command line ends with 2, or with 125 for those three.
 - **Stopping.** Ctrl-C or SIGINT goes to the command, so it can clean up. A second one forces it. SIGTERM deletes `run`'s sandbox at once.
-- **Nothing asks a question** except `crablet login`, which reads the key from stdin when that isn't a terminal.
+- **Nothing asks a question** except `crablet login`, which waits up to 10 minutes for you to approve it. `crablet login --api-key` reads the key from stdin when that isn't a terminal.
 
 `crablet <command> --help` lists every option.
 

@@ -3,17 +3,23 @@
 import { ApiError } from "@crablethq/sdk"
 import type { Command } from "commander"
 
+import {
+  browserCommand,
+  endLogin,
+  finishLogin,
+  openBrowser,
+  startLogin,
+} from "../browser-login.ts"
 import { client, clientWith } from "../client.ts"
 import {
   API_KEYS_PAGE,
   apiUrl,
   configFile,
   findApiKey,
-  forgetApiKey,
   saveApiKey,
 } from "../config.ts"
 import { CliError } from "../errors.ts"
-import { details, print, printJson, warn } from "../output.ts"
+import { details, plain, print, printJson, warn } from "../output.ts"
 
 /** Reads a line from the terminal without showing it. */
 async function askHidden(question: string): Promise<string> {
@@ -43,13 +49,53 @@ async function readAll(): Promise<string> {
   return text
 }
 
-async function login() {
-  const { isTTY } = process.stdin
-  if (isTTY) warn(`Create an API key at ${API_KEYS_PAGE}`)
+async function login({
+  apiKey,
+  browser,
+}: {
+  /** True if the option has no value. */
+  apiKey?: string | true
+  browser: boolean
+}) {
+  if (apiKey) await loginWithKey(apiKey === true ? await readKey() : apiKey)
+  else await loginInBrowser(browser)
+  if (process.env.CRABLET_API_KEY)
+    warn("CRABLET_API_KEY is set too, and is used instead of the saved key.")
+}
+
+async function loginInBrowser(open: boolean) {
+  const { env } = process
+  // Before anyone approves a key that couldn't be saved.
+  await findApiKey({ ...env, CRABLET_API_KEY: undefined })
+  const started = await startLogin(env)
+  const command = open ? browserCommand(env) : null
+  warn(
+    command
+      ? "Approve the login in your browser. If it doesn't open, go to:"
+      : "Approve the login in a browser, on any computer:"
+  )
+  warn(`\n  ${started.url}\n`)
+  warn(`Check that the page shows this code: ${started.code}`)
+  if (command) openBrowser(command, started.url)
+  const { apiKey, workspace } = await finishLogin(env, started)
+  const old = await saveApiKey(env, apiKey, { madeByLogin: true })
+  // The new one takes its place.
+  if (old?.madeByLogin) await endLogin(env, old.apiKey)
+  warn(
+    `Signed in to ${plain(workspace.name)}. The key is saved in ${configFile(env)}`
+  )
+}
+
+async function readKey(): Promise<string> {
+  if (!process.stdin.isTTY) return readAll()
+  warn(`Create an API key at ${API_KEYS_PAGE}`)
+  return askHidden("API key: ")
+}
+
+async function loginWithKey(text: string) {
+  const { env } = process
   // Some terminals wrap what is pasted in codes of their own.
-  const apiKey = (isTTY ? await askHidden("API key: ") : await readAll())
-    .replace(/\x1b\[20[01]~/g, "")
-    .trim()
+  const apiKey = text.replace(/\x1b\[20[01]~/g, "").trim()
   if (!apiKey) throw new CliError("There was no API key to read")
   if (!/^[!-~]+$/.test(apiKey))
     throw new CliError("That doesn't look like an API key")
@@ -60,21 +106,22 @@ async function login() {
       throw new CliError("That API key doesn't work", `See ${API_KEYS_PAGE}`)
     throw error
   }
-  await saveApiKey(process.env, apiKey)
-  warn(`Signed in. The key is saved in ${configFile(process.env)}`)
-  if (process.env.CRABLET_API_KEY)
-    warn("CRABLET_API_KEY is set too, and is used instead of the saved key.")
+  const old = await saveApiKey(env, apiKey)
+  if (old?.madeByLogin && old.apiKey !== apiKey) await endLogin(env, old.apiKey)
+  warn(`Signed in. The key is saved in ${configFile(env)}`)
 }
 
 async function logout() {
-  const forgot = await forgetApiKey(process.env)
-  warn(
-    forgot ? "Signed out. The saved key is deleted here." : "No key is saved."
-  )
-  if (forgot)
+  const { env } = process
+  const old = await saveApiKey(env, null)
+  if (!old) warn("No key is saved.")
+  else if (old.madeByLogin && (await endLogin(env, old.apiKey)))
+    warn("Signed out. The key is deleted.")
+  else {
+    warn("Signed out. The saved key is deleted here.")
     warn(`To stop the key from working, delete it at ${API_KEYS_PAGE}`)
-  if (process.env.CRABLET_API_KEY)
-    warn("CRABLET_API_KEY is still set, and is used.")
+  }
+  if (env.CRABLET_API_KEY) warn("CRABLET_API_KEY is still set, and is used.")
 }
 
 async function status({ json }: { json?: boolean }) {
@@ -100,14 +147,19 @@ export function addAccountCommands(program: Command) {
   program.commandsGroup("Account:")
   program
     .command("login")
-    .summary("Save an API key on this computer")
+    .summary("Sign in with your browser, or with an API key")
     .description(
-      "Save an API key on this computer.\n\nAsks for the key, or reads it from stdin. It is checked first, and saved in a file that only you can read. CRABLET_API_KEY works without signing in, and wins over the saved key."
+      "Sign in on this computer.\n\nOpens your browser, where you pick a workspace and approve. That makes a new API key, which is saved in a file that only you can read. CRABLET_API_KEY works without signing in, and wins over the saved key."
     )
+    .option(
+      "--api-key [key]",
+      "sign in with this key instead. Without a value, asks for it or reads it from stdin, so it doesn't stay in your shell's history"
+    )
+    .option("--no-browser", "only print the address to open")
     .action(login)
   program
     .command("logout")
-    .description("Delete the API key that is saved on this computer")
+    .description("Sign out, and delete the key that login made")
     .action(logout)
   program
     .command("status")

@@ -36,6 +36,8 @@ export function configFile(env: Env): string {
 /** Each key is saved with the API it is for, and only ever sent there. */
 interface Config {
   apiKeys: Record<string, string>
+  /** The APIs whose key was made by a login in the browser, for this file only. */
+  madeByLogin: string[]
 }
 
 async function readConfig(env: Env): Promise<Config> {
@@ -45,12 +47,13 @@ async function readConfig(env: Env): Promise<Config> {
     text = await readFile(file, "utf8")
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT")
-      return { apiKeys: {} }
+      return { apiKeys: {}, madeByLogin: [] }
     throw new CliError(`Can't read ${file}: ${(error as Error).message}`)
   }
   try {
-    const apiKeys = JSON.parse(text).apiKeys ?? {}
-    if (typeof apiKeys === "object") return { apiKeys }
+    const { apiKeys = {}, madeByLogin = [] } = JSON.parse(text)
+    if (typeof apiKeys === "object" && Array.isArray(madeByLogin))
+      return { apiKeys, madeByLogin }
   } catch {
     // Not JSON. The parser's message would quote the file, keys and all.
   }
@@ -81,17 +84,27 @@ export async function findApiKey(
   return apiKey ? { apiKey, from: "login" } : null
 }
 
-export async function saveApiKey(env: Env, apiKey: string): Promise<void> {
-  const { apiKeys } = await readConfig(env)
-  await writeConfig(env, { apiKeys: { ...apiKeys, [apiUrl(env)]: apiKey } })
+/** A key that was saved until now. */
+export interface OldKey {
+  apiKey: string
+  /** Nobody else has it, so it can be deleted. */
+  madeByLogin: boolean
 }
 
-/** Whether there was a key to forget. */
-export async function forgetApiKey(env: Env): Promise<boolean> {
-  const { apiKeys } = await readConfig(env)
+/** Saves a key, or forgets it if it is null. Returns the one before. */
+export async function saveApiKey(
+  env: Env,
+  apiKey: string | null,
+  { madeByLogin = false } = {}
+): Promise<OldKey | null> {
+  const config = await readConfig(env)
   const url = apiUrl(env)
-  if (!(url in apiKeys)) return false
-  delete apiKeys[url]
-  await writeConfig(env, { apiKeys })
-  return true
+  const old = config.apiKeys[url]
+  const wasMade = config.madeByLogin.includes(url)
+  if (apiKey) config.apiKeys[url] = apiKey
+  else delete config.apiKeys[url]
+  config.madeByLogin = config.madeByLogin.filter((other) => other !== url)
+  if (apiKey && madeByLogin) config.madeByLogin.push(url)
+  await writeConfig(env, config)
+  return old ? { apiKey: old, madeByLogin: wasMade } : null
 }

@@ -61,7 +61,7 @@ jobs:
           codesign --verify --strict --verbose packages/cli/out/crablet
       # For the tests' stand-in for a sandbox.
       - if: runner.os == 'macOS'
-        run: brew install --quiet gnu-tar gzip
+        run: brew list gnu-tar >/dev/null 2>&1 || brew install --quiet gnu-tar
       - if: ${{ !endsWith(matrix.target, 'musl') }}
         run: pnpm --dir packages/cli test
         env:
