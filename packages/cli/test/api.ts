@@ -14,11 +14,12 @@ import path from "node:path"
 import { buffer } from "node:stream/consumers"
 import { onTestFinished } from "vitest"
 
-/** A sandbox has GNU tar. On a Mac: brew install gnu-tar */
+/** A sandbox has GNU's tar and gzip. On a Mac: brew install gnu-tar gzip */
 const GNU_PATH = [
-  ...["/opt/homebrew", "/usr/local"].map(
-    (prefix) => `${prefix}/opt/gnu-tar/libexec/gnubin`
-  ),
+  ...["/opt/homebrew/opt", "/usr/local/opt"].flatMap((folder) => [
+    `${folder}/gnu-tar/libexec/gnubin`,
+    `${folder}/gzip/bin`,
+  ]),
   process.env.PATH,
 ].join(":")
 
