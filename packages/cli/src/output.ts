@@ -31,7 +31,7 @@ export function warn(line: string): void {
 }
 
 /** Names are free text, so they could hold codes that move the cursor. */
-const plain = (text: string) => text.replace(/\p{Cc}/gu, " ")
+export const plain = (text: string) => text.replace(/\p{Cc}/gu, " ")
 
 /** Columns as wide as their longest cell. */
 export function table(header: string[], rows: string[][]): string {

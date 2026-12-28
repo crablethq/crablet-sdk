@@ -15,6 +15,9 @@ import { buffer } from "node:stream/consumers"
 import { onTestFinished } from "vitest"
 
 export const API_KEY = "crb_right"
+/** What a login in the browser makes. */
+export const LOGIN_KEY = "crb_from_login"
+const CODE = "BCDF-GHJK"
 
 interface Sandbox {
   id: string
@@ -46,6 +49,11 @@ export class FakeApi {
   createMs = 0
   readonly sandboxes: Sandbox[] = []
   readonly requests: string[] = []
+  /** What `finish` answers in turn, as a status or the login's. */
+  loginAnswers: (number | "pending" | "denied" | "approved")[] = []
+  /** What a login was started with. */
+  login: { device?: string } | null = null
+  readonly endedKeys: string[] = []
   readonly commands: CommandInput[] = []
   readonly #execs = new Map<string, Exec>()
 
@@ -125,10 +133,39 @@ export class FakeApi {
     const fail = (status: number, code: string) =>
       json(status, { error: { code, message: code } })
 
-    if (request.headers.authorization !== `Bearer ${API_KEY}`)
-      return fail(401, "unauthorized")
     const body = await buffer(request)
     const input = () => (body.length ? JSON.parse(body.toString()) : {})
+    if (url.pathname.startsWith("/auth/cli-login/")) {
+      const step = url.pathname.split("/").at(-1)
+      if (step === "start") {
+        this.login = input()
+        return json(200, {
+          code: CODE,
+          secret: "s3cret",
+          url: `${this.url}/cli-login?code=${CODE}`,
+          expiresIn: 60,
+          interval: 0.02,
+        })
+      }
+      if (step === "end") {
+        this.endedKeys.push(input().apiKey)
+        return json(200, { success: true })
+      }
+      if (input().code !== CODE || input().secret !== "s3cret")
+        return json(403, { message: "Wrong secret" })
+      const answer = this.loginAnswers.shift() ?? 404
+      if (typeof answer === "number") return json(answer, { message: "no" })
+      return json(200, {
+        status: answer,
+        ...(answer === "approved" && {
+          apiKey: LOGIN_KEY,
+          workspace: { id: "org_1", name: "Acme" },
+        }),
+      })
+    }
+
+    const key = request.headers.authorization?.replace("Bearer ", "")
+    if (key !== API_KEY && key !== LOGIN_KEY) return fail(401, "unauthorized")
     const [, , kind, id, part, execId, action] = url.pathname.split("/")
     if (kind !== "sandboxes") return fail(404, "not_found")
 
