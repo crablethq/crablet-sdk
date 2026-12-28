@@ -2,7 +2,7 @@ name: Publish
 
 # Publishes the versions that npm and PyPI don't have yet, when a GitHub release
 # is published, or for one of them when run by hand. Both registries trust this
-# workflow, so there are no tokens. npm needs a package's first version to be
+# workflow, so there are no tokens. A new npm package's first version has to be
 # published by hand.
 on:
   release:
@@ -55,10 +55,6 @@ jobs:
               npm publish "./packed/$folder.tgz" --access public --provenance
             fi
           done
-        env:
-          # Only for the first versions, which npm doesn't let a trusted
-          # publisher make. Delete this and the secret after them.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   pypi:
     if: github.event_name == 'release' || inputs.registry == 'pypi'
