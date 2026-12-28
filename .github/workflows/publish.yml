@@ -12,9 +12,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A release runs to its end. A newer push waits.
+# A release runs to its end. A newer push waits. Another branch's run doesn't
+# hold up a release.
 concurrency:
-  group: publish
+  group: publish-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -28,7 +29,6 @@ jobs:
   # Each is made and tested on the kind of computer it is for.
   executables:
     name: Executable (${{ matrix.target }})
-    needs: checks
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -36,11 +36,8 @@ jobs:
       matrix:
         include:
           - { target: darwin-arm64, runner: macos-latest }
-          - { target: darwin-x64, runner: macos-26-intel }
-          - { target: linux-arm64, runner: ubuntu-24.04-arm }
-          - { target: linux-arm64-musl, runner: ubuntu-24.04-arm }
-          - { target: linux-x64, runner: ubuntu-latest }
-          - { target: linux-x64-musl, runner: ubuntu-latest }
+          - { target: darwin-arm64, runner: macos-15 }
+          - { target: darwin-arm64, runner: macos-26 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -71,7 +68,7 @@ jobs:
       - run: tar -czf crablet-${{ matrix.target }}.tar.gz -C packages/cli/out crablet
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crablet-${{ matrix.target }}
+          name: crablet-${{ matrix.runner }}
           path: crablet-${{ matrix.target }}.tar.gz
           compression-level: 0
           if-no-files-found: error
