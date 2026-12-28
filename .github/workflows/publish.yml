@@ -19,7 +19,7 @@ jobs:
           node-version: 22.23.4
       - run: pnpm install --frozen-lockfile
       - run: |
-          tar --version; which -a tar gtar; ls -d /opt/homebrew/opt/gnu-tar/libexec/gnubin /usr/local/opt/gnu-tar/libexec/gnubin
-          brew list gnu-tar || true
+          set +e; tar --version
+          which -a bash
           echo "TMPDIR $TMPDIR"
           pnpm --dir packages/cli exec vitest run -t folder
