@@ -1,15 +1,35 @@
 name: Publish
-on: workflow_dispatch
-permissions: {}
+on:
+  workflow_dispatch:
+    inputs:
+      code: { type: string }
+permissions:
+  contents: read
+
 jobs:
-  # Is the run green when GitHub has no Mac for a job that may fail?
-  mac:
+  test:
+    name: Test the executable
+    if: true
+    runs-on: ubuntu-latest
+    # Having no Mac shouldn't look like a failure. The next job fails when the
+    # tests did.
     continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        try: [1, 2, 3, 4, 5, 6]
-    runs-on: macos-latest
     timeout-minutes: 10
+    outputs:
+      failed: ${{ steps.failed.outputs.failed }}
     steps:
-      - run: uname -m
+      - run: exit ${{ inputs.code }}
+      - id: failed
+        if: failure()
+        run: echo "failed=true" >> "$GITHUB_OUTPUT"
+
+  result:
+    name: Result
+    needs: test
+    if: always() && needs.test.outputs.failed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::error::The executable for Apple silicon failed its tests"
+          exit 1
