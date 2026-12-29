@@ -80,7 +80,8 @@ export function parseSecret(entry: string, env: Env): Secret {
 
 /** Where commands start, and what paths in a sandbox are relative to. */
 export const WORKSPACE_DIR = "/workspace"
-const HOME_DIR = "/root"
+/** Where `~` is for root, the user that most sandboxes have. */
+export const HOME_DIR = "/root"
 
 export type Location =
   | { sandbox: null; path: string }
@@ -92,6 +93,8 @@ export type Location =
       isFolder: boolean
       /** It was written as what is in a folder, such as `out/.`. */
       isContents: boolean
+      /** It starts with `~`, taken as root's until the sandbox is known. */
+      isInHome: boolean
     }
 
 /**
@@ -116,6 +119,7 @@ export function parseLocation(
     path: resolved,
     isFolder: /(^|\/)\.{0,2}$/.test(typed) || typed === "~",
     isContents: isContents(typed),
+    isInHome: /^~(?=\/|$)/.test(typed),
   }
 }
 

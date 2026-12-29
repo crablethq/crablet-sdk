@@ -18,6 +18,7 @@ export type SandboxInfo = api.Sandbox
 export type SandboxStatus = SandboxInfo["status"]
 export type SandboxSize = SandboxInfo["size"]
 export type SandboxImage = SandboxInfo["image"]
+export type SandboxUser = SandboxInfo["user"]
 
 /** A snapshot as the API describes it. */
 export type SnapshotInfo = api.Snapshot

@@ -209,6 +209,7 @@ paths:
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
+                user: root
                 status: stopped
                 timeoutSeconds: null
                 idleTimeoutSeconds: 600
@@ -232,6 +233,7 @@ paths:
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
+                user: root
                 status: stopping
                 timeoutSeconds: null
                 idleTimeoutSeconds: 600
@@ -269,6 +271,7 @@ paths:
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
+                user: root
                 status: paused
                 timeoutSeconds: null
                 idleTimeoutSeconds: 600
@@ -292,6 +295,7 @@ paths:
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
+                user: root
                 status: pausing
                 timeoutSeconds: null
                 idleTimeoutSeconds: 600
@@ -365,6 +369,7 @@ paths:
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
+                user: root
                 status: resuming
                 timeoutSeconds: null
                 idleTimeoutSeconds: 600
@@ -1469,6 +1474,12 @@ components:
             - medium
             - large
           description: How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. See [Sizes](/guides/sandboxes#sizes).
+        user:
+          type: string
+          enum:
+            - root
+            - ubuntu
+          description: "Who runs your commands, terminal and SSH connections, and owns your files: `root` by default, or `ubuntu`, which has `sudo`. Not together with `snapshotId`, which keeps the user it was taken with. The `ci` image only has `root`. See [Users](/guides/sandboxes#users)."
         idleTimeoutSeconds:
           type: integer
           minimum: 60
@@ -1642,6 +1653,7 @@ components:
         - workspaceId
         - image
         - size
+        - user
         - status
         - timeoutSeconds
         - idleTimeoutSeconds
@@ -1680,6 +1692,12 @@ components:
             - medium
             - large
           description: How much vCPU, memory and disk it has.
+        user:
+          type: string
+          enum:
+            - root
+            - ubuntu
+          description: Who runs your commands in it.
         status:
           type: string
           enum:
@@ -1759,6 +1777,7 @@ components:
         workspaceId: org_04be1d7a92c3f5806e1b2d47
         image: base
         size: small
+        user: root
         status: running
         timeoutSeconds: null
         idleTimeoutSeconds: 600
@@ -1779,6 +1798,7 @@ components:
         - contents
         - image
         - size
+        - user
         - sizeBytes
         - createdAt
         - expiresAt
@@ -1811,6 +1831,12 @@ components:
             - medium
             - large
           description: The smallest size a sandbox from it can have.
+        user:
+          type: string
+          enum:
+            - root
+            - ubuntu
+          description: The user that a sandbox from it has.
         sizeBytes:
           type: integer
           description: How much it holds, in bytes.
@@ -1829,6 +1855,7 @@ components:
         contents: files
         image: base
         size: small
+        user: root
         sizeBytes: 524302425
         createdAt: 2026-12-28T09:05:00.000Z
         expiresAt: 2027-01-27T09:05:00.000Z

@@ -21,6 +21,7 @@ import {
   SANDBOX_HELP,
   toCreateOptions,
   toTimeouts,
+  withSnapshot,
   type SandboxOptions,
 } from "../sandbox-options.ts"
 
@@ -31,8 +32,9 @@ interface Json {
 async function create(options: SandboxOptions & Json) {
   const input = toCreateOptions(options, process.env)
   const crablet = await client()
+  const start = await withSnapshot(crablet, input)
   note("Starting a sandbox…")
-  const { info } = await crablet.sandboxes.create(input)
+  const { info } = await crablet.sandboxes.create(start)
   if (options.json) return printJson(info)
   note(`It runs, and ${ending(info)}.`)
   await print(info.id)
@@ -82,6 +84,7 @@ async function get(id: string, { json }: Json) {
       Status: info.status + (info.stopReason ? ` (${info.stopReason})` : ""),
       Image: info.image,
       Size: info.size,
+      User: info.user,
       Snapshot: info.snapshotId,
       Created: `${fromNow(info.createdAt)} (${info.createdAt})`,
       ...(info.stoppedAt

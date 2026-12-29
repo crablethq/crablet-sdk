@@ -19,7 +19,7 @@ import { print, warn } from "../output.ts"
 import { quote, type Env } from "../parse.ts"
 
 /** What hosts end with, so that SSH knows which ones are sandboxes. */
-const SUFFIX = ".crablet"
+export const SUFFIX = ".crablet"
 /** The user that each sandbox has for this. */
 const USER = "crablet"
 
@@ -144,6 +144,16 @@ async function ssh(id: string, args: string[]) {
   process.exitCode = code ?? 255
 }
 
+const userConfig = () => path.join(os.homedir(), ".ssh", "config")
+const includeLine = (env: Env) =>
+  `Include "${path.join(sshFolder(env), "config")}"`
+
+/** Whether `ssh-setup` was done here. */
+export async function isSshSetUp(env: Env): Promise<boolean> {
+  const config = await readFile(userConfig(), "utf8").catch(() => "")
+  return config.split(/\r?\n/).includes(includeLine(env))
+}
+
 /** Lets every program that uses SSH's configuration connect to sandboxes. */
 async function setup() {
   const { env } = process
@@ -171,8 +181,8 @@ async function setup() {
     { mode: 0o600 }
   )
 
-  const theirs = path.join(os.homedir(), ".ssh", "config")
-  const include = `Include "${ours}"`
+  const theirs = userConfig()
+  const include = includeLine(env)
   const before = await readFile(theirs, "utf8").catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return ""

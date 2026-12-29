@@ -19,7 +19,7 @@ import {
   table,
   warn,
 } from "../output.ts"
-import { isContents, parseLocation, type Location } from "../parse.ts"
+import { HOME_DIR, isContents, parseLocation, type Location } from "../parse.ts"
 import {
   downloadFile,
   downloadFolder,
@@ -36,6 +36,22 @@ const IN_A_SANDBOX =
 
 type Here = Extract<Location, { sandbox: null }>
 type There = Exclude<Location, Here>
+
+/** The sandbox, and the path in it. */
+async function open(
+  { sandbox: id, path: typed, isInHome }: There,
+  find = findSandbox
+) {
+  const sandbox = await find(id)
+  const user = isInHome ? (await sandbox.get()).user : "root"
+  return {
+    sandbox,
+    path:
+      user === "root"
+        ? typed
+        : path.posix.join("/home", user, path.posix.relative(HOME_DIR, typed)),
+  }
+}
 
 async function cp(from: string, to: string, options: { gitignore?: boolean }) {
   const source = parseLocation(from)
@@ -58,10 +74,10 @@ async function upload(
   target: There,
   { gitignore }: { gitignore?: boolean }
 ) {
-  const sandbox = await findSandbox(target.sandbox)
+  const { sandbox, path: at } = await open(target)
   if (source === "-") {
     if (target.isFolder) throw new CliError("Name the file to write stdin to")
-    return uploadChunks(sandbox, process.stdin, target.path)
+    return uploadChunks(sandbox, process.stdin, at)
   }
   const info = await stat(source).catch(() => null)
   if (!info) throw new CliError(`There is no file ${source}`)
@@ -72,12 +88,12 @@ async function upload(
     ? await packFolder(source, { gitignore })
     : null
 
-  const kind = await kindOf(sandbox, target.path)
+  const kind = await kindOf(sandbox, at)
   const into = kind === "folder" || (target.isFolder && !packed)
   const goal =
     into && !isContents(source)
-      ? path.posix.join(target.path, path.basename(path.resolve(source)))
-      : target.path
+      ? path.posix.join(at, path.basename(path.resolve(source)))
+      : at
   if (packed) await uploadFolder(sandbox, packed, goal)
   else await uploadFile(sandbox, source, goal)
   note(`Copied to ${goal}`)
@@ -89,22 +105,22 @@ async function download(
   { gitignore }: { gitignore?: boolean }
 ) {
   if (gitignore) throw new CliError("--gitignore only works for uploads")
-  const sandbox = await findSandbox(source.sandbox)
-  if (target === "-") return downloadFile(sandbox, source.path, process.stdout)
+  const { sandbox, path: at } = await open(source)
+  if (target === "-") return downloadFile(sandbox, at, process.stdout)
 
-  const kind = await kindOf(sandbox, source.path)
-  if (!kind) throw new CliError(`There is no ${source.path} in the sandbox`)
+  const kind = await kindOf(sandbox, at)
+  if (!kind) throw new CliError(`There is no ${at} in the sandbox`)
   const info = await stat(target).catch(() => null)
   if (kind === "folder" && info && !info.isDirectory())
-    throw new CliError(`${target} is a file, so a folder can't go there`)
+    throw new CliError(`${target} is a file, so a folder can't go at`)
   const into = info?.isDirectory() || (/[/\\]$/.test(target) && kind === "file")
   if (into && !info) throw new CliError(`There is no folder ${target}`)
   const goal =
     into && !source.isContents
-      ? path.join(target, path.posix.basename(source.path))
+      ? path.join(target, path.posix.basename(at))
       : target
-  if (kind === "folder") await downloadFolder(sandbox, source.path, goal)
-  else await downloadFile(sandbox, source.path, createWriteStream(goal))
+  if (kind === "folder") await downloadFolder(sandbox, at, goal)
+  else await downloadFile(sandbox, at, createWriteStream(goal))
   note(`Copied to ${goal}`)
 }
 
@@ -122,8 +138,10 @@ function there(text: string): There {
 
 async function list(target: string, { json }: Json) {
   // Without a path, it is what is in /workspace.
-  const { sandbox, path } = there(target.includes(":") ? target : `${target}:`)
-  const { files } = await findSandbox(sandbox)
+  const { sandbox, path } = await open(
+    there(target.includes(":") ? target : `${target}:`)
+  )
+  const { files } = sandbox
   const listing = await files.list(path).catch(async (error) => {
     if (!(error instanceof ApiError) || error.code !== "invalid_request")
       throw error
@@ -153,13 +171,13 @@ const filesTable = (files: FileInfo[]) =>
   )
 
 async function cat(target: string) {
-  const { sandbox, path } = there(target)
-  await downloadFile(await findSandbox(sandbox), path, process.stdout)
+  const { sandbox, path } = await open(there(target))
+  await downloadFile(sandbox, path, process.stdout)
 }
 
 async function mkdir(target: string) {
-  const { sandbox, path } = there(target)
-  await (await findSandbox(sandbox)).files.mkdir(path)
+  const { sandbox, path } = await open(there(target))
+  await sandbox.files.mkdir(path)
   note(`Created ${path}`)
 }
 
@@ -173,16 +191,17 @@ async function move(
   const said = parseLocation(to)
   const target = said.sandbox === null ? there(`${source.sandbox}:${to}`) : said
   const find = finder(await client())
-  const sandbox = await find(source.sandbox)
-  if ((await find(target.sandbox)).id !== sandbox.id)
+  const { sandbox, path: old } = await open(source, find)
+  const { sandbox: other, path: wanted } = await open(target, find)
+  if (other.id !== sandbox.id)
     throw new CliError(
       "Both have to be in the same sandbox",
       "Between sandboxes, copy it here first with crablet cp."
     )
   const goal = target.isFolder
-    ? path.posix.join(target.path, path.posix.basename(source.path))
-    : target.path
-  await sandbox.files.move(source.path, goal, { overwrite })
+    ? path.posix.join(wanted, path.posix.basename(old))
+    : wanted
+  await sandbox.files.move(old, goal, { overwrite })
   note(`Moved to ${goal}`)
 }
 

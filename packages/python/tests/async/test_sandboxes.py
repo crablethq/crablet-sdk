@@ -47,6 +47,14 @@ async def test_a_snapshots_image_and_size_are_kept(api: Api) -> None:
     assert api.requests[0].json == {"snapshotId": "snap_1"}
 
 
+async def test_another_user(api: Api) -> None:
+    api.expect(sandbox(user="ubuntu"))
+    async with client(api) as crablet:
+        made = await crablet.sandboxes.create(user="ubuntu")
+        assert made.info.user == "ubuntu"
+    assert api.requests[0].json["user"] == "ubuntu"
+
+
 async def test_network_rules(api: Api) -> None:
     rules = {"allowedHosts": [], "secrets": [{"host": "api.test", "header": "X-Key"}]}
     api.expect(sandbox(network=rules))

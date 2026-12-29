@@ -59,6 +59,8 @@ crablet shell web
 crablet delete web
 ```
 
+You are root in it. With `--user ubuntu`, you are the user `ubuntu`, who has `sudo` instead, which some agents need.
+
 A sandbox goes by its name, its ID or how the ID starts, such as `sbx_7f3a`. If two live sandboxes fit, the command stops and lists their IDs. In a script, use the whole ID, which `create` prints: names don't have to be unique, and a sandbox that stopped only goes by its whole ID.
 
 After 10 minutes without use, the sandbox pauses: its files are kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it. Running commands and an open shell count as use, but a server that nobody visits doesn't. Change the 10 minutes with `--idle-timeout`, or have it deleted at a set time with `--timeout`.
@@ -81,6 +83,18 @@ crablet ssh-setup
 ```
 
 Then every sandbox is an SSH host, by its name or ID with `.crablet` behind it: `ssh web.crablet`, `scp notes.md web.crablet:`, or `web.crablet` as the host in VS Code, Cursor, Zed and T3 Code. In a name, anything but letters and digits becomes a hyphen. Connecting resumes the sandbox, and it doesn't pause while you are connected.
+
+## Give each task its own sandbox
+
+```bash
+crablet task fix-login --snapshot project
+crablet task fix-login --repo you/project
+crablet task review --snapshot project --branch someone/their-branch
+```
+
+`task` starts a sandbox, gets your repository and switches to a branch with the task's name: the one the repository has, or a new one from its default branch. Then it prints the host to connect your editor or agent app to, `fix-login.crablet`. If something goes wrong, it deletes the sandbox again.
+
+With `--snapshot`, the repository, its dependencies and your agent are there already. With `--repo`, it clones into a new sandbox, which has the user `ubuntu`, who has `sudo`. [Run coding agents side by side](https://docs.crablet.dev/guides/coding-agents) shows how to prepare one.
 
 ## Look around in the files
 
@@ -119,6 +133,7 @@ Members of your workspace can open the URL, signed in. With `--access link`, any
 ```bash
 snapshot=$(crablet snapshot create web --name "dependencies installed")
 crablet run --snapshot $snapshot npm test   # as often as you like
+crablet run --snapshot "dependencies installed" npm test   # its newest with this name
 
 crablet pause web                           # stop now, go on with the next command
 ```

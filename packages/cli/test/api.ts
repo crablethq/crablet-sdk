@@ -89,6 +89,8 @@ export class FakeApi {
   /** How long creating a sandbox takes. */
   createMs = 0
   readonly sandboxes: Sandbox[] = []
+  /** The newest first. */
+  readonly snapshots: { id: string; name: string | null }[] = []
   readonly requests: string[] = []
   /** What `finish` answers in turn, as a status or the login's. */
   loginAnswers: (number | "pending" | "denied" | "approved")[] = []
@@ -106,6 +108,7 @@ export class FakeApi {
     this.root = await mkdtemp(path.join(os.tmpdir(), "crablet-cli-"))
     await mkdir(this.path("/workspace"))
     await mkdir(this.path("/tmp"))
+    await mkdir(this.path("/home"))
     const server = createServer((request, response) => {
       this.#answer(request, response).catch((error) => {
         response.writeHead(500).end(String(error))
@@ -164,6 +167,7 @@ export class FakeApi {
       name: input.name ?? null,
       image: "base",
       size: "small",
+      user: input.user ?? "root",
       status,
       stopReason,
       createdAt,
@@ -225,6 +229,12 @@ export class FakeApi {
     const key = request.headers.authorization?.replace("Bearer ", "")
     if (key !== API_KEY && key !== LOGIN_KEY) return fail(401, "unauthorized")
     const [, , kind, id, part, item, action] = url.pathname.split("/")
+    if (kind === "snapshots" && !id)
+      return json(200, {
+        snapshots: this.snapshots,
+        pageSize: 25,
+        total: this.snapshots.length,
+      })
     if (kind !== "sandboxes") return fail(404, "not_found")
 
     if (!id) {
@@ -345,7 +355,12 @@ export class FakeApi {
       text.replaceAll(/\/(?=workspace|tmp\/\.crablet)/g, `${this.root}/`)
     const child = spawn("bash", ["-c", inRoot(input.command)], {
       cwd: inRoot(input.cwd ?? "/workspace"),
-      env: { ...process.env, PATH: GNU_PATH, ...input.env },
+      env: {
+        ...process.env,
+        PATH: GNU_PATH,
+        HOME: this.path("/home"),
+        ...input.env,
+      },
       // A process group, so a signal reaches what it started too.
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],

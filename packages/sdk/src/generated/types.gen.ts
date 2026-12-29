@@ -18,6 +18,10 @@ export type CreateSandbox = {
      */
     size?: 'small' | 'medium' | 'large';
     /**
+     * Who runs your commands, terminal and SSH connections, and owns your files: `root` by default, or `ubuntu`, which has `sudo`. Not together with `snapshotId`, which keeps the user it was taken with. The `ci` image only has `root`. See [Users](/guides/sandboxes#users).
+     */
+    user?: 'root' | 'ubuntu';
+    /**
      * How long nobody uses the sandbox before it pauses, 600 by default. See [Pausing when idle](/guides/sandboxes#pausing-when-idle). Not for the `ci` image.
      */
     idleTimeoutSeconds?: number;
@@ -145,6 +149,10 @@ export type Sandbox = {
      */
     size: 'small' | 'medium' | 'large';
     /**
+     * Who runs your commands in it.
+     */
+    user: 'root' | 'ubuntu';
+    /**
      * You can use it while it is `running` or `paused`. Using a paused one resumes it.
      */
     status: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopping' | 'stopped';
@@ -215,6 +223,10 @@ export type Snapshot = {
      * The smallest size a sandbox from it can have.
      */
     size: 'small' | 'medium' | 'large';
+    /**
+     * The user that a sandbox from it has.
+     */
+    user: 'root' | 'ubuntu';
     /**
      * How much it holds, in bytes.
      */

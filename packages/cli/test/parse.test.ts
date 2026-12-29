@@ -62,6 +62,7 @@ test("paths here and in a sandbox", () => {
   expect(inSandbox("")).toEqual({
     sandbox: "sbx_7f3a",
     path: "/workspace",
+    isInHome: false,
     isFolder: true,
     isContents: false,
   })
@@ -72,7 +73,10 @@ test("paths here and in a sandbox", () => {
     isFolder: false,
   })
   expect(inSandbox("/srv/")).toMatchObject({ path: "/srv", isFolder: true })
-  expect(inSandbox("~/x")).toMatchObject({ path: "/root/x" })
+  expect(inSandbox("~/x")).toMatchObject({
+    path: "/root/x",
+    isInHome: true,
+  })
   expect(inSandbox("out/.")).toMatchObject({
     path: "/workspace/out",
     isContents: true,

@@ -7,6 +7,7 @@ import type {
   SandboxImage,
   SandboxInfo,
   SandboxSize,
+  SandboxUser,
   SnapshotInfo,
   Usage,
 } from "./types.ts"
@@ -18,6 +19,12 @@ export interface CreateSandboxOptions extends RequestOptions {
   snapshotId?: string
   /** Default: `small`, or the snapshot's size. */
   size?: SandboxSize
+  /**
+   * Who runs its commands and owns its files. `ubuntu` has `sudo`, for programs
+   * that refuse to run as root. Default: `root`. Not together with `snapshotId`,
+   * which keeps the user it was taken with, and not for the `ci` image.
+   */
+  user?: SandboxUser
   /**
    * How long nobody uses it before it pauses and keeps its files, from 60 to
    * 3600. Using it again resumes it. Default: 600. Not for the `ci` image.

@@ -1,6 +1,6 @@
 // The options that describe a new sandbox, shared by `create` and `run`.
 
-import type { CreateSandboxOptions } from "@crablethq/sdk"
+import type { Crablet, CreateSandboxOptions } from "@crablethq/sdk"
 import { Option, type Command } from "commander"
 
 import { CliError } from "./errors.ts"
@@ -11,6 +11,7 @@ export const collect = (value: string, all: string[] = []) => [...all, value]
 export interface SandboxOptions {
   image?: "base" | "ci"
   size?: "small" | "medium" | "large"
+  user?: "root" | "ubuntu"
   timeout?: string
   idleTimeout?: string
   name?: string
@@ -47,7 +48,12 @@ export function toTimeouts(options: {
   }
 }
 
-export function addSandboxOptions(command: Command): Command {
+export function addSandboxOptions(
+  command: Command,
+  /** False: the command takes the name as an argument. */
+  { named = true } = {}
+): Command {
+  if (named) command.option("--name <name>", "a name, to use instead of its ID")
   return addTimeoutOptions(command)
     .addOption(
       new Option(
@@ -61,8 +67,16 @@ export function addSandboxOptions(command: Command): Command {
         "2, 4 or 8 vCPU with 4, 8 or 16 GiB (default: small)"
       ).choices(["small", "medium", "large"])
     )
-    .option("--name <name>", "a name, to use instead of its ID")
-    .option("--snapshot <id>", "start from this snapshot's files")
+    .addOption(
+      new Option(
+        "--user <user>",
+        "who works in it: root, or ubuntu, which has sudo, for programs that refuse to run as root (default: root)"
+      ).choices(["root", "ubuntu"])
+    )
+    .option(
+      "--snapshot <snapshot>",
+      "start from this snapshot's files: its ID, or the newest with this name"
+    )
     .option(
       "--allow-host <host>",
       "reach only this host and others you name, such as *.npmjs.org (repeatable)",
@@ -82,13 +96,22 @@ Secrets:
   --secret github.com=GITHUB_TOKEN               signs in git clone over https
   --secret api.example.com:X-Api-Key=MY_KEY      sends the variable as that header`
 
+/**
+ * Checks everything that can be checked here. `snapshotId` is what was typed,
+ * until withSnapshot() looked it up.
+ */
 export function toCreateOptions(
   options: SandboxOptions,
   env: Env
 ): CreateSandboxOptions {
-  const { image, size, name, snapshot } = options
+  const { image, size, user, name, snapshot } = options
   if (snapshot && image)
     throw new CliError("--image and --snapshot don't go together")
+  if (snapshot && user)
+    throw new CliError(
+      "--user and --snapshot don't go together",
+      "A sandbox from a snapshot has the user that the snapshot was taken with."
+    )
   if (options.allowHost && !options.internet)
     throw new CliError("--allow-host and --no-internet don't go together")
   const allowedHosts = options.internet ? options.allowHost : []
@@ -96,9 +119,26 @@ export function toCreateOptions(
   return {
     ...(image && { image }),
     ...(size && { size }),
+    ...(user && { user }),
     ...(name && { name }),
     ...(snapshot && { snapshotId: snapshot }),
     ...toTimeouts(options),
     ...((allowedHosts || secrets) && { network: { allowedHosts, secrets } }),
   }
+}
+
+/** With the snapshot's ID, if its name was given. */
+export async function withSnapshot(
+  crablet: Crablet,
+  options: CreateSandboxOptions
+): Promise<CreateSandboxOptions> {
+  const { snapshotId: typed } = options
+  if (!typed || typed.startsWith("snap_")) return options
+  // The newest come first.
+  for await (const { id, name } of crablet.snapshots.all())
+    if (name?.trim() === typed.trim()) return { ...options, snapshotId: id }
+  throw new CliError(
+    `No snapshot has the name "${typed}"`,
+    "See the ones there are with crablet snapshot list."
+  )
 }

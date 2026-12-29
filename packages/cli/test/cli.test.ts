@@ -387,6 +387,15 @@ describe("cp", () => {
 })
 
 describe("file", () => {
+  test("knows the home folder of the sandbox's user", async () => {
+    for (const user of ["root", "ubuntu"]) {
+      const { id } = api.add({ user })
+      const { stderr } = await crablet(["cp", `${id}:~/notes.md`, "."])
+      const home = user === "root" ? "/root" : "/home/ubuntu"
+      expect(stderr).toContain(`There is no ${home}/notes.md`)
+    }
+  })
+
   test("lists, prints, creates, moves and deletes", async () => {
     const { id } = api.add()
     await writeFile(api.path("/workspace/a.txt"), "hello")
@@ -549,7 +558,7 @@ describe("ssh", () => {
     expect(resolved).toMatch(/\nproxycommand env .* ssh-proxy %n\n/)
     expect(
       execFileSync("ssh", ["-G", "-F", theirs, "mine"], { encoding: "utf8" })
-    ).not.toContain("proxycommand")
+    ).not.toMatch(/^proxycommand /m)
   })
 
   test("the setup survives an update", () => {
@@ -562,6 +571,107 @@ describe("ssh", () => {
     expect(
       selfCommand("/usr/bin/node", "/usr/lib/crablet/dist/commands/ssh.js")
     ).toEqual(["/usr/bin/node", "/usr/lib/crablet/dist/main.js"])
+  })
+})
+
+describe("task", () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=me", "-c", "user.email=me@example.com", ...args],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    ).trim()
+
+  /** A repository with the branches main and theirs. */
+  async function repository() {
+    const folder = path.join(here, "project")
+    await mkdir(folder)
+    git(folder, "init", "-b", "main")
+    for (const branch of ["main", "theirs"]) {
+      if (branch !== "main") git(folder, "switch", "-c", branch)
+      git(folder, "commit", "--allow-empty", "-m", `on ${branch}`)
+    }
+    git(folder, "switch", "main")
+    return folder
+  }
+
+  const parse = ({ stdout }: { stdout: string }) => JSON.parse(stdout)
+  const head = (folder: string) =>
+    git(folder, "log", "-1", "--format=%s", "HEAD")
+
+  test("clones into a new sandbox, on a new branch, as ubuntu", async () => {
+    const repo = await repository()
+    const name = "Fix login"
+    const { exitCode, stdout, stderr } = await crablet([
+      ...["task", name, "--repo", repo],
+    ])
+    expect(stderr).toContain("the new branch Fix-login, from origin/main")
+    expect(stderr).toContain("crablet ssh-setup")
+    expect(exitCode).toBe(0)
+    expect(stdout).toBe("fix-login.crablet\n")
+    expect(api.sandboxes[0]!.input).toMatchObject({ name, user: "ubuntu" })
+    const folder = api.path("/workspace/project")
+    expect(git(folder, "branch", "--show-current")).toBe("Fix-login")
+    expect(head(folder)).toBe("on main")
+
+    // Its host would be the same.
+    const again = await crablet(["task", "fix login", "--repo", repo])
+    expect(again.exitCode).toBe(1)
+    expect(again.stderr).toContain("fix-login.crablet is a sandbox already")
+    expect(api.sandboxes).toHaveLength(1)
+  })
+
+  test("goes on in a snapshot's repository, with what is new", async () => {
+    const repo = await repository()
+    const folder = api.path("/home/project")
+    git(here, "clone", repo, folder)
+    git(repo, "switch", "theirs")
+    git(repo, "commit", "--allow-empty", "-m", "newer")
+    api.snapshots.push(
+      { id: "snap_new", name: "project" },
+      { id: "snap_old", name: "project" }
+    )
+    const result = await crablet([
+      ...["task", "review", "--snapshot", "project"],
+      ...["--branch", "theirs", "--json"],
+    ])
+    expect(parse(result)).toEqual({
+      sandboxId: api.sandboxes[0]!.id,
+      host: "review.crablet",
+      folder,
+      branch: "theirs",
+      startedFrom: null,
+    })
+    expect(api.sandboxes[0]!.input).toMatchObject({ snapshotId: "snap_new" })
+    expect(api.sandboxes[0]!.input).not.toHaveProperty("user")
+    expect(head(folder)).toBe("newer")
+  })
+
+  test("leaves no sandbox behind when it fails", async () => {
+    const missing = await crablet([
+      ...["task", "a", "--repo", path.join(here, "missing")],
+    ])
+    expect(missing.exitCode).toBe(1)
+    expect(missing.stderr).toContain("does not exist")
+
+    api.snapshots.push({ id: "snap_1", name: null })
+    const empty = await crablet(["task", "a", "--snapshot", "snap_1"])
+    expect(empty.stderr).toContain("The snapshot has no repository")
+    expect(statuses()).toEqual(["stopped", "stopped"])
+  })
+
+  test("starts nothing for what can't work", async () => {
+    for (const [args, message] of [
+      [["a"], "Say what to work on"],
+      [["a", "--repo", "x/y", "--branch", "a..b"], "can't be a branch"],
+      [["a", "--snapshot", "nope"], 'No snapshot has the name "nope"'],
+      [["!", "--repo", "x/y"], "needs a letter"],
+    ] as const) {
+      const { exitCode, stderr } = await crablet(["task", ...args])
+      expect(exitCode).toBe(1)
+      expect(stderr).toContain(message)
+    }
+    expect(api.sandboxes).toHaveLength(0)
   })
 })
 

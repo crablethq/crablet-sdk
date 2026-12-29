@@ -32,6 +32,7 @@ import {
   collect,
   SANDBOX_HELP,
   toCreateOptions,
+  withSnapshot,
   type SandboxOptions,
 } from "../sandbox-options.ts"
 import { packFolder, uploadChunks, uploadFolder } from "../transfer.ts"
@@ -99,6 +100,7 @@ async function run(words: string[], options: RunOptions) {
       ? undefined
       : await packFolder(options.upload, options)
   const crablet = await client()
+  const input = await withSnapshot(crablet, create)
 
   // The first Ctrl-C goes to the command, so it can clean up and report. The
   // next one, or being told to stop, deletes the sandbox at once. After that,
@@ -125,7 +127,7 @@ async function run(words: string[], options: RunOptions) {
 
   note("Starting a sandbox…")
   // Not aborted, because then nobody would know which sandbox to delete.
-  const created = await crablet.sandboxes.create(create)
+  const created = await crablet.sandboxes.create(input)
   sandbox = created
   let done = false
   try {

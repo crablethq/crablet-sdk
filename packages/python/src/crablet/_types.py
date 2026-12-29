@@ -13,6 +13,7 @@ from typing import Any, Literal, TypeVar, Union
 
 SandboxImage = Literal["base", "ci"]
 SandboxSize = Literal["small", "medium", "large"]
+SandboxUser = Literal["root", "ubuntu"]
 SandboxStatus = Literal[
     "creating", "running", "pausing", "paused", "resuming", "stopping", "stopped"
 ]
@@ -56,6 +57,8 @@ class SandboxInfo:
     workspace_id: str | None
     image: SandboxImage
     size: SandboxSize
+    #: Who runs its commands and owns its files.
+    user: SandboxUser
     #: You can use it while it is ``running`` or ``paused``. Using a paused one
     #: resumes it.
     status: SandboxStatus
@@ -87,6 +90,8 @@ class SnapshotInfo:
     image: Literal["base"]
     #: The smallest size a sandbox from it can have.
     size: SandboxSize
+    #: Who runs the commands in sandboxes from it.
+    user: SandboxUser
     size_bytes: int
     created_at: datetime
     #: 30 days after you took it or last started a sandbox from it.

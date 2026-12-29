@@ -13,6 +13,7 @@ from .._types import (
     SandboxImage,
     SandboxInfo,
     SandboxSize,
+    SandboxUser,
     Secret,
     SnapshotInfo,
     SnapshotPage,
@@ -45,6 +46,7 @@ class Sandboxes:
         image: SandboxImage | None = None,
         snapshot_id: str | None = None,
         size: SandboxSize | None = None,
+        user: SandboxUser | None = None,
         idle_timeout_seconds: int | None = None,
         timeout_seconds: int | None = None,
         name: str | None = None,
@@ -56,6 +58,9 @@ class Sandboxes:
         :param image: What it starts with. Default: ``base``.
         :param snapshot_id: Start from this snapshot's files instead of an image.
         :param size: Default: ``small``, or the snapshot's size.
+        :param user: Who runs its commands and owns its files. ``ubuntu`` has sudo,
+            and only the ``base`` image has it. Default: ``root``. A sandbox from a
+            snapshot has the snapshot's user.
         :param idle_timeout_seconds: How long nobody uses it before it pauses and
             keeps its files, from 60 to 3600. Using it again resumes it. Default:
             600. Not for the ``ci`` image.
@@ -82,6 +87,7 @@ class Sandboxes:
                 "image": image,
                 "snapshotId": snapshot_id,
                 "size": size,
+                "user": user,
                 "idleTimeoutSeconds": idle_timeout_seconds,
                 "timeoutSeconds": timeout_seconds,
                 "name": name,

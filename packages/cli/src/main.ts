@@ -11,6 +11,7 @@ import { addSandboxCommands } from "./commands/sandboxes.ts"
 import { addShellCommand } from "./commands/shell.ts"
 import { addSnapshotCommands } from "./commands/snapshots.ts"
 import { addSshCommands } from "./commands/ssh.ts"
+import { addTaskCommand } from "./commands/task.ts"
 import { addUpdateCommand } from "./commands/update.ts"
 import { CliError } from "./errors.ts"
 import { onReaderLeft } from "./follow.ts"
@@ -54,6 +55,9 @@ Keep a sandbox around:
   crablet shell web
   crablet delete web
 
+Give an agent its own machine, to connect your editor to:
+  crablet task fix-login --repo you/project
+
 A sandbox goes by its name, its ID or how the ID starts, such as sbx_7f3a.
 
 For a command's options and examples: crablet help <command>
@@ -61,6 +65,7 @@ In CI, set CRABLET_API_KEY instead of signing in. Docs: https://docs.crablet.dev
   )
 addRunCommands(program)
 addShellCommand(program)
+addTaskCommand(program)
 addSshCommands(program)
 addSandboxCommands(program)
 addSnapshotCommands(program)
