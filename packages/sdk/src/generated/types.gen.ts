@@ -35,6 +35,29 @@ export type CreateSandbox = {
     network?: Network | null;
 };
 
+export type UpdateSandbox = {
+    /**
+     * `null` takes its name away.
+     */
+    name?: string | null;
+    /**
+     * Only while it is `paused`. Not smaller than it was when it paused, because its files may not fit then.
+     */
+    size?: 'small' | 'medium' | 'large';
+    /**
+     * Pause it after this long without use, and give it no deadline.
+     */
+    idleTimeoutSeconds?: number;
+    /**
+     * Delete it this long from now, or from when it resumes, and don't pause it when idle. Not together with `idleTimeoutSeconds`.
+     */
+    timeoutSeconds?: number;
+    /**
+     * Its new rules, in place of all the ones it had. `null` opens the whole Internet and removes its secrets. Only while it is `paused`, unless it has `allowedHosts` before and after.
+     */
+    network?: NetworkChange | null;
+};
+
 export type Network = {
     /**
      * The only hosts the sandbox can reach, besides the ones with a secret. `*.example.com` covers every name under `example.com`. Left out, every host is open.
@@ -56,6 +79,30 @@ export type Network = {
          * The header's value. It is never returned.
          */
         value: string;
+    }>;
+};
+
+export type NetworkChange = {
+    /**
+     * The only hosts the sandbox can reach, besides the ones with a secret. `*.example.com` covers every name under `example.com`. Left out, every host is open.
+     */
+    allowedHosts?: Array<string> | null;
+    /**
+     * Headers to add to the sandbox's HTTPS requests on their way out.
+     */
+    secrets?: Array<{
+        /**
+         * The exact host whose requests get the header.
+         */
+        host: string;
+        /**
+         * The header's name.
+         */
+        header: string;
+        /**
+         * The header's value. Leave it out to keep the one that the sandbox has for this host and header.
+         */
+        value?: string;
     }>;
 };
 
@@ -128,7 +175,7 @@ export type Sandbox = {
     /**
      * Why it stopped, or is stopping.
      */
-    stopReason: 'deleted' | 'expired' | 'create_failed' | 'lost' | null;
+    stopReason: 'deleted' | 'expired' | 'create_failed' | 'lost' | 'no_credit' | null;
     /**
      * `ci` for a sandbox that runs a GitHub Actions job. You can delete it but not use it.
      */
@@ -201,11 +248,11 @@ export type SandboxList = {
      */
     pageSize: number;
     /**
-     * How many sandboxes there are on all pages.
+     * How many sandboxes there are on all pages, with the `managedBy` you asked for.
      */
     total: number;
     /**
-     * How many are live, which is all but the paused and stopped ones.
+     * How many are live, which is all but the paused and stopped ones. Counts every sandbox, whatever `managedBy` you asked for.
      */
     live: number;
     /**
@@ -407,6 +454,40 @@ export type System = {
     }>;
 };
 
+export type Metrics = {
+    /**
+     * How much time each sample covers. It is a minute, or longer to keep them at about 144 samples.
+     */
+    intervalSeconds: number;
+    samples: Array<{
+        /**
+         * The end of the time it covers. The numbers are averages.
+         */
+        at: string;
+        cpu: {
+            count: number;
+            /**
+             * 100 is all of its vCPUs together.
+             */
+            percent: number;
+        };
+        memory: {
+            totalBytes: number;
+            usedBytes: number;
+        };
+        disk: {
+            totalBytes: number;
+            usedBytes: number;
+            readBytesPerSecond: number;
+            writeBytesPerSecond: number;
+        };
+        network: {
+            inBytesPerSecond: number;
+            outBytesPerSecond: number;
+        };
+    }>;
+};
+
 export type Usage = {
     /**
      * The start of this calendar month (UTC).
@@ -453,7 +534,7 @@ export type Error = {
         /**
          * What went wrong, for your program.
          */
-        code: 'invalid_request' | 'unauthorized' | 'forbidden' | 'not_found' | 'sandbox_not_running' | 'sandbox_not_paused' | 'file_exists' | 'file_too_large' | 'sandbox_limit_reached' | 'snapshot_limit_reached' | 'internal_error' | 'provider_error';
+        code: 'invalid_request' | 'unauthorized' | 'payment_required' | 'forbidden' | 'not_found' | 'sandbox_not_running' | 'sandbox_not_paused' | 'file_exists' | 'file_too_large' | 'sandbox_limit_reached' | 'snapshot_limit_reached' | 'internal_error' | 'provider_error' | 'no_capacity';
         /**
          * What went wrong, for people. It can change.
          */
@@ -502,6 +583,10 @@ export type ListSandboxesData = {
          * Highest or lowest first.
          */
         order?: 'asc' | 'desc';
+        /**
+         * Only the sandboxes that run GitHub Actions jobs (`ci`), or only the others (`none`). Left out, the list has both.
+         */
+        managedBy?: 'ci' | 'none';
     };
     url: '/v1/sandboxes';
 };
@@ -545,6 +630,10 @@ export type CreateSandboxErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * There is no such snapshot in this workspace.
      */
     404: Error;
@@ -556,6 +645,10 @@ export type CreateSandboxErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type CreateSandboxError = CreateSandboxErrors[keyof CreateSandboxErrors];
@@ -640,6 +733,60 @@ export type GetSandboxResponses = {
 };
 
 export type GetSandboxResponse = GetSandboxResponses[keyof GetSandboxResponses];
+
+export type UpdateSandboxData = {
+    body: UpdateSandbox;
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}';
+};
+
+export type UpdateSandboxErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * This can only change while the sandbox is paused (`sandbox_not_paused`), or the sandbox is on its way to another status or has stopped (`sandbox_not_running`).
+     */
+    409: Error;
+    /**
+     * The workspace has as many snapshots and paused sandboxes as it may.
+     */
+    429: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type UpdateSandboxError = UpdateSandboxErrors[keyof UpdateSandboxErrors];
+
+export type UpdateSandboxResponses = {
+    /**
+     * The changed sandbox.
+     */
+    200: Sandbox;
+};
+
+export type UpdateSandboxResponse = UpdateSandboxResponses[keyof UpdateSandboxResponses];
 
 export type PauseSandboxData = {
     body?: never;
@@ -733,6 +880,10 @@ export type ResumeSandboxErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -752,6 +903,10 @@ export type ResumeSandboxErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type ResumeSandboxError = ResumeSandboxErrors[keyof ResumeSandboxErrors];
@@ -796,6 +951,10 @@ export type CreateSnapshotErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -836,6 +995,10 @@ export type ListSnapshotsData = {
          * Which page, from 1.
          */
         page?: number;
+        /**
+         * Only the snapshots taken of this sandbox.
+         */
+        sandboxId?: string;
     };
     url: '/v1/snapshots';
 };
@@ -952,6 +1115,10 @@ export type RunCommandErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -971,6 +1138,10 @@ export type RunCommandErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type RunCommandError = RunCommandErrors[keyof RunCommandErrors];
@@ -1178,6 +1349,10 @@ export type DeleteFileErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -1197,6 +1372,10 @@ export type DeleteFileErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type DeleteFileError = DeleteFileErrors[keyof DeleteFileErrors];
@@ -1237,6 +1416,10 @@ export type DownloadFileErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -1256,6 +1439,10 @@ export type DownloadFileErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type DownloadFileError = DownloadFileErrors[keyof DownloadFileErrors];
@@ -1299,6 +1486,10 @@ export type UploadFileErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -1322,6 +1513,10 @@ export type UploadFileErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type UploadFileError = UploadFileErrors[keyof UploadFileErrors];
@@ -1371,6 +1566,10 @@ export type ListFilesErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -1390,6 +1589,10 @@ export type ListFilesErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type ListFilesError = ListFilesErrors[keyof ListFilesErrors];
@@ -1430,6 +1633,10 @@ export type GetFileInfoErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -1449,6 +1656,10 @@ export type GetFileInfoErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type GetFileInfoError = GetFileInfoErrors[keyof GetFileInfoErrors];
@@ -1489,6 +1700,10 @@ export type CreateDirectoryErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -1508,6 +1723,10 @@ export type CreateDirectoryErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type CreateDirectoryError = CreateDirectoryErrors[keyof CreateDirectoryErrors];
@@ -1556,6 +1775,10 @@ export type MoveFileErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -1575,6 +1798,10 @@ export type MoveFileErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type MoveFileError = MoveFileErrors[keyof MoveFileErrors];
@@ -1633,6 +1860,61 @@ export type GetSystemResponses = {
 };
 
 export type GetSystemResponse = GetSystemResponses[keyof GetSystemResponses];
+
+export type GetMetricsData = {
+    body?: never;
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * How far to look back.
+         */
+        hours?: number;
+    };
+    url: '/v1/sandboxes/{id}/metrics';
+};
+
+export type GetMetricsErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * The sandbox is still starting, or has stopped.
+     */
+    409: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+};
+
+export type GetMetricsError = GetMetricsErrors[keyof GetMetricsErrors];
+
+export type GetMetricsResponses = {
+    /**
+     * The samples.
+     */
+    200: Metrics;
+};
+
+export type GetMetricsResponse = GetMetricsResponses[keyof GetMetricsResponses];
 
 export type KillProcessData = {
     body?: {
@@ -1772,6 +2054,10 @@ export type OpenPreviewErrors = {
      */
     401: Error;
     /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
      * The sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
@@ -1791,6 +2077,10 @@ export type OpenPreviewErrors = {
      * The sandbox couldn't start or didn't answer. Try again.
      */
     502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
 };
 
 export type OpenPreviewError = OpenPreviewErrors[keyof OpenPreviewErrors];

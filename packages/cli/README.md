@@ -61,11 +61,26 @@ crablet delete web
 
 A sandbox goes by its name, its ID or how the ID starts, such as `sbx_7f3a`. If two live sandboxes fit, the command stops and lists their IDs. In a script, use the whole ID, which `create` prints: names don't have to be unique, and a sandbox that stopped only goes by its whole ID.
 
-After 10 minutes without use, the sandbox pauses: its files are kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it. Running commands and an open shell count as use. Change the 10 minutes with `--idle-timeout`, or have it deleted at a set time with `--timeout`.
+After 10 minutes without use, the sandbox pauses: its files are kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it. Running commands and an open shell count as use, but a server that nobody visits doesn't. Change the 10 minutes with `--idle-timeout`, or have it deleted at a set time with `--timeout`.
 
 `shell` opens an interactive shell. It keeps running when you leave with Ctrl-], and `exit` ends it.
 
 `cp` works like `cp -r`: a source goes into a folder that exists, and `folder/.` means what is in the folder. `-` is stdin or stdout. A file on your computer with a colon in its name needs a slash before it, such as `./a:b`.
+
+## Connect over SSH
+
+```bash
+crablet ssh web
+crablet ssh web -L 3000:localhost:3000
+```
+
+This runs the `ssh` of your computer, so what you write behind the sandbox is for `ssh`. To connect an editor or another app, do this once:
+
+```bash
+crablet ssh-setup
+```
+
+Then every sandbox is an SSH host, by its name or ID with `.crablet` behind it: `ssh web.crablet`, `scp notes.md web.crablet:`, or `web.crablet` as the host in VS Code, Cursor, Zed and T3 Code. In a name, anything but letters and digits becomes a hyphen. Connecting resumes the sandbox, and it doesn't pause while you are connected.
 
 ## Look around in the files
 

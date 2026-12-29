@@ -18,7 +18,7 @@ export interface CrabletOptions {
   userAgent?: string
   /** Headers to add to every request. */
   headers?: Record<string, string>
-  /** Used instead of the global `fetch`. The terminal doesn't use it. */
+  /** Used instead of the global `fetch`. WebSockets don't use it. */
   fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 
@@ -31,6 +31,12 @@ export interface HttpRequest {
   /** Whether sending it twice does no harm. Default: true unless it's a POST. */
   repeatable?: boolean
 }
+
+/** Node's, Bun's and Deno's WebSocket take headers. A browser's doesn't. */
+type HeaderWebSocket = new (
+  url: string,
+  options: { headers: Record<string, string> }
+) => WebSocket
 
 const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504])
 const MAX_RETRY_DELAY_MS = 10_000
@@ -86,12 +92,14 @@ export class Http {
     }
   }
 
-  /** A path's address, and the headers that sign it, for the terminal. */
-  webSocket(path: string, query: Record<string, number | undefined>) {
-    return {
-      url: this.#url(path, query).replace(/^http/, "ws"),
+  /** Connects a WebSocket that gets binary messages as an ArrayBuffer. */
+  openWebSocket(path: string, query: HttpRequest["query"]): WebSocket {
+    const url = this.#url(path, query).replace(/^http/, "ws")
+    const socket = new (WebSocket as unknown as HeaderWebSocket)(url, {
       headers: { ...this.#headers },
-    }
+    })
+    socket.binaryType = "arraybuffer"
+    return socket
   }
 
   #url(path: string, query: HttpRequest["query"] = {}): string {

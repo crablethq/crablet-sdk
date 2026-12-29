@@ -56,12 +56,16 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "404":
           $ref: "#/components/responses/SnapshotNotFound"
         "429":
           $ref: "#/components/responses/AnyLimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
     get:
       operationId: listSandboxes
       tags:
@@ -90,6 +94,14 @@ paths:
               - asc
               - desc
             default: desc
+        - name: managedBy
+          in: query
+          description: Only the sandboxes that run GitHub Actions jobs (`ci`), or only the others (`none`). Left out, the list has both.
+          schema:
+            type: string
+            enum:
+              - ci
+              - none
       responses:
         "200":
           description: One page of sandboxes.
@@ -121,6 +133,63 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateSandbox
+      tags:
+        - Sandboxes
+      summary: Change a sandbox
+      description: "Changes what you send and keeps the rest. A new name or timeout, and other `allowedHosts` in place of the ones it has, take effect at once. A new size, and any other change of the network rules, need a paused sandbox: pause it, change it and resume it. Its files stay, and its processes end. If one part can't change, nothing does."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSandbox"
+            examples:
+              size:
+                summary: Size
+                value:
+                  size: large
+              timeout:
+                summary: Name and timeout
+                value:
+                  name: Fix the login test
+                  idleTimeoutSeconds: 1800
+              network:
+                summary: Allowed hosts
+                value:
+                  network:
+                    allowedHosts:
+                      - registry.npmjs.org
+      responses:
+        "200":
+          description: The changed sandbox.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sandbox"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: This can only change while the sandbox is paused (`sandbox_not_paused`), or the sandbox is on its way to another status or has stopped (`sandbox_not_running`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: sandbox_not_paused
+                  message: "Pause sandbox sbx_7f3a9c2e41b85d06a1f4e93b first: its size can change only while it's paused"
+        "429":
+          $ref: "#/components/responses/SnapshotLimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
     delete:
       operationId: deleteSandbox
       tags:
@@ -311,6 +380,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -329,6 +400,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
   /v1/sandboxes/{id}/snapshots:
     parameters:
       - $ref: "#/components/parameters/SandboxId"
@@ -364,6 +437,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -383,6 +458,13 @@ paths:
       description: Lists the workspace's snapshots, 25 to a page, the newest first. Paused sandboxes are not in it.
       parameters:
         - $ref: "#/components/parameters/Page"
+        - name: sandboxId
+          in: query
+          description: Only the snapshots taken of this sandbox.
+          schema:
+            type: string
+            examples:
+              - sbx_7f3a9c2e41b85d06a1f4e93b
       responses:
         "200":
           description: One page of snapshots.
@@ -466,6 +548,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -476,6 +560,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
   /v1/sandboxes/{id}/execs/{execId}:
     parameters:
       - $ref: "#/components/parameters/SandboxId"
@@ -641,6 +727,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -661,6 +749,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
     get:
       operationId: downloadFile
       tags:
@@ -686,6 +776,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -696,6 +788,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
     delete:
       operationId: deleteFile
       tags:
@@ -716,6 +810,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -726,6 +822,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
   /v1/sandboxes/{id}/files/list:
     parameters:
       - $ref: "#/components/parameters/SandboxId"
@@ -754,6 +852,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -764,6 +864,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
   /v1/sandboxes/{id}/files/info:
     parameters:
       - $ref: "#/components/parameters/SandboxId"
@@ -785,6 +887,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -795,6 +899,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
   /v1/sandboxes/{id}/files/directories:
     parameters:
       - $ref: "#/components/parameters/SandboxId"
@@ -825,6 +931,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -843,6 +951,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
   /v1/sandboxes/{id}/files/move:
     parameters:
       - $ref: "#/components/parameters/SandboxId"
@@ -883,6 +993,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -901,6 +1013,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
   /v1/sandboxes/{id}/system:
     parameters:
       - $ref: "#/components/parameters/SandboxId"
@@ -917,6 +1031,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/System"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+  /v1/sandboxes/{id}/metrics:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    get:
+      operationId: getMetrics
+      tags:
+        - System
+      summary: See how it used the machine
+      description: Shows how much CPU, memory, disk and network the sandbox used over the last hours, oldest first. It is measured every minute while the sandbox runs, so times without samples are ones it was paused. A paused sandbox still has them, and a stopped one doesn't. Asking doesn't count as use.
+      parameters:
+        - name: hours
+          in: query
+          description: How far to look back.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 24
+            default: 1
+      responses:
+        "200":
+          description: The samples.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Metrics"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1017,6 +1168,8 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -1027,6 +1180,8 @@ paths:
           $ref: "#/components/responses/LimitReached"
         "502":
           $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
     get:
       operationId: listPreviews
       tags:
@@ -1183,6 +1338,16 @@ components:
             error:
               code: unauthorized
               message: "Send a workspace API key as: Authorization: Bearer <key>, or sign in"
+    PaymentRequired:
+      description: The workspace has no credit to run it with.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: payment_required
+              message: The workspace doesn't have enough credit left. Add some on the dashboard's Billing page.
     Forbidden:
       description: The sandbox runs a CI job, so only that job can use it.
       content:
@@ -1222,7 +1387,7 @@ components:
           example:
             error:
               code: sandbox_limit_reached
-              message: A workspace can have at most 3 live sandboxes. Pause or delete one, or wait for one to end.
+              message: A workspace can have at most 500 live sandboxes. Pause or delete one, or wait for one to end.
     SnapshotNotFound:
       description: There is no such snapshot in this workspace.
       content:
@@ -1242,7 +1407,7 @@ components:
           example:
             error:
               code: snapshot_limit_reached
-              message: A workspace can keep at most 20 snapshots and paused sandboxes together. Delete one first.
+              message: A workspace can keep at most 500 snapshots and paused sandboxes together. Delete one first.
     AnyLimitReached:
       description: The workspace has as many live sandboxes as it may, or no room to keep another snapshot or paused sandbox.
       content:
@@ -1255,13 +1420,13 @@ components:
               value:
                 error:
                   code: sandbox_limit_reached
-                  message: A workspace can have at most 3 live sandboxes. Pause or delete one, or wait for one to end.
+                  message: A workspace can have at most 500 live sandboxes. Pause or delete one, or wait for one to end.
             kept:
               summary: Snapshots and paused sandboxes
               value:
                 error:
                   code: snapshot_limit_reached
-                  message: A workspace can keep at most 20 snapshots and paused sandboxes together. Delete one first.
+                  message: A workspace can keep at most 500 snapshots and paused sandboxes together. Delete one first.
     ProviderError:
       description: The sandbox couldn't start or didn't answer. Try again.
       content:
@@ -1272,6 +1437,16 @@ components:
             error:
               code: provider_error
               message: Could not start the sandbox. Try again.
+    NoCapacity:
+      description: There is no room for the sandbox right now. Try again in a minute.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: no_capacity
+              message: "Could not start the sandbox: there is no room for it right now. Try again in a minute."
   schemas:
     CreateSandbox:
       type: object
@@ -1315,6 +1490,38 @@ components:
             - $ref: "#/components/schemas/Network"
             - type: "null"
           description: Which hosts the sandbox can reach, and which secrets are added to its requests. Left out, it can reach the whole Internet.
+    UpdateSandbox:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type:
+            - string
+            - "null"
+          maxLength: 100
+          description: "`null` takes its name away."
+        size:
+          type: string
+          enum:
+            - small
+            - medium
+            - large
+          description: Only while it is `paused`. Not smaller than it was when it paused, because its files may not fit then.
+        idleTimeoutSeconds:
+          type: integer
+          minimum: 60
+          maximum: 3600
+          description: Pause it after this long without use, and give it no deadline.
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          description: Delete it this long from now, or from when it resumes, and don't pause it when idle. Not together with `idleTimeoutSeconds`.
+        network:
+          anyOf:
+            - $ref: "#/components/schemas/NetworkChange"
+            - type: "null"
+          description: Its new rules, in place of all the ones it had. `null` opens the whole Internet and removes its secrets. Only while it is `paused`, unless it has `allowedHosts` before and after.
     Network:
       type: object
       additionalProperties: false
@@ -1356,6 +1563,48 @@ components:
                 maxLength: 8192
                 writeOnly: true
                 description: The header's value. It is never returned.
+                examples:
+                  - Bearer ghp_...
+    NetworkChange:
+      type: object
+      additionalProperties: false
+      properties:
+        allowedHosts:
+          type:
+            - array
+            - "null"
+          maxItems: 100
+          description: The only hosts the sandbox can reach, besides the ones with a secret. `*.example.com` covers every name under `example.com`. Left out, every host is open.
+          items:
+            type: string
+            examples:
+              - registry.npmjs.org
+        secrets:
+          type: array
+          maxItems: 20
+          description: Headers to add to the sandbox's HTTPS requests on their way out.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - host
+              - header
+            properties:
+              host:
+                type: string
+                description: The exact host whose requests get the header.
+                examples:
+                  - api.github.com
+              header:
+                type: string
+                description: The header's name.
+                examples:
+                  - Authorization
+              value:
+                type: string
+                maxLength: 8192
+                writeOnly: true
+                description: The header's value. Leave it out to keep the one that the sandbox has for this host and header.
                 examples:
                   - Bearer ghp_...
     NetworkRules:
@@ -1483,6 +1732,7 @@ components:
             - expired
             - create_failed
             - lost
+            - no_credit
             - null
           description: Why it stopped, or is stopping.
         managedBy:
@@ -1623,19 +1873,19 @@ components:
             - 25
         total:
           type: integer
-          description: How many sandboxes there are on all pages.
+          description: How many sandboxes there are on all pages, with the `managedBy` you asked for.
           examples:
             - 132
         live:
           type: integer
-          description: How many are live, which is all but the paused and stopped ones.
+          description: How many are live, which is all but the paused and stopped ones. Counts every sandbox, whatever `managedBy` you asked for.
           examples:
             - 2
         liveLimit:
           type: integer
           description: How many may be live at once in this workspace.
           examples:
-            - 3
+            - 500
     RunCommand:
       type: object
       required:
@@ -1957,6 +2207,95 @@ components:
           - port: 3000
             localOnly: false
             pid: 42
+    Metrics:
+      type: object
+      required:
+        - intervalSeconds
+        - samples
+      properties:
+        intervalSeconds:
+          type: integer
+          description: How much time each sample covers. It is a minute, or longer to keep them at about 144 samples.
+        samples:
+          type: array
+          items:
+            type: object
+            required:
+              - at
+              - cpu
+              - memory
+              - disk
+              - network
+            properties:
+              at:
+                type: string
+                format: date-time
+                description: The end of the time it covers. The numbers are averages.
+              cpu:
+                type: object
+                required:
+                  - count
+                  - percent
+                properties:
+                  count:
+                    type: integer
+                  percent:
+                    type: number
+                    description: 100 is all of its vCPUs together.
+              memory:
+                type: object
+                required:
+                  - totalBytes
+                  - usedBytes
+                properties:
+                  totalBytes:
+                    type: integer
+                  usedBytes:
+                    type: integer
+              disk:
+                type: object
+                required:
+                  - totalBytes
+                  - usedBytes
+                  - readBytesPerSecond
+                  - writeBytesPerSecond
+                properties:
+                  totalBytes:
+                    type: integer
+                  usedBytes:
+                    type: integer
+                  readBytesPerSecond:
+                    type: integer
+                  writeBytesPerSecond:
+                    type: integer
+              network:
+                type: object
+                required:
+                  - inBytesPerSecond
+                  - outBytesPerSecond
+                properties:
+                  inBytesPerSecond:
+                    type: integer
+                  outBytesPerSecond:
+                    type: integer
+      example:
+        intervalSeconds: 60
+        samples:
+          - at: 2026-12-28T09:05:00.000Z
+            cpu:
+              count: 2
+              percent: 12.5
+            memory:
+              totalBytes: 4123168768
+              usedBytes: 512458752
+            disk:
+              totalBytes: 9820000256
+              usedBytes: 1204224000
+              readBytesPerSecond: 0
+              writeBytesPerSecond: 20480
+            network:
+              inBytesPerSecond: 118400
+              outBytesPerSecond: 6400
     Usage:
       type: object
       required:
@@ -2047,6 +2386,7 @@ components:
               enum:
                 - invalid_request
                 - unauthorized
+                - payment_required
                 - forbidden
                 - not_found
                 - sandbox_not_running
@@ -2057,6 +2397,7 @@ components:
                 - snapshot_limit_reached
                 - internal_error
                 - provider_error
+                - no_capacity
               description: What went wrong, for your program.
             message:
               type: string

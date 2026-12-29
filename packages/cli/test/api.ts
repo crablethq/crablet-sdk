@@ -22,6 +22,7 @@ import os from "node:os"
 import path from "node:path"
 import { buffer } from "node:stream/consumers"
 import { onTestFinished } from "vitest"
+import { WebSocketServer, type WebSocket } from "ws"
 
 /** A sandbox has GNU tar. On a Mac: brew install gnu-tar */
 const GNU_PATH = [
@@ -97,6 +98,8 @@ export class FakeApi {
   readonly commands: CommandInput[] = []
   /** Processes that were stopped by their PID. */
   readonly killed: [pid: string, signal: string][] = []
+  /** What answers an SSH connection. */
+  ssh: (socket: WebSocket, publicKey: string | null) => void = () => {}
   readonly #execs = new Map<string, Exec>()
 
   async listen() {
@@ -108,10 +111,22 @@ export class FakeApi {
         response.writeHead(500).end(String(error))
       })
     })
+    const sockets = new WebSocketServer({ noServer: true })
+    server.on("upgrade", (request, socket, head) => {
+      const url = new URL(request.url!, "http://api")
+      this.requests.push(`GET ${url.pathname}`)
+      const id = /^\/v1\/sandboxes\/(\w+)\/ssh$/.exec(url.pathname)?.[1]
+      if (!this.sandboxes.some((sandbox) => sandbox.id === id))
+        return socket.end("HTTP/1.1 404 Not Found\r\n\r\n")
+      sockets.handleUpgrade(request, socket, head, (webSocket) =>
+        this.ssh(webSocket, url.searchParams.get("publicKey"))
+      )
+    })
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
     this.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     onTestFinished(async () => {
       for (const { child } of this.#execs.values()) kill(child, "SIGKILL")
+      for (const client of sockets.clients) client.terminate()
       server.closeAllConnections()
       server.close()
       await rm(this.root, { recursive: true })

@@ -164,7 +164,7 @@ export function addSandboxCommands(program: Command) {
       .command("create")
       .summary("Start a sandbox, and print its ID")
       .description(
-        "Start a sandbox, and print its ID when it runs.\n\nAfter 10 minutes without use it pauses, and the next command resumes it. Running commands and an open shell count as use. With --timeout, it is deleted at that time instead. The ci image always has a timeout, 10m by default."
+        "Start a sandbox, and print its ID when it runs.\n\nAfter 10 minutes without use it pauses, and the next command resumes it. Running commands and an open shell count as use, but a server that nobody visits doesn't. With --timeout, it is deleted at that time instead. The ci image always has a timeout, 10m by default."
       )
   )
     .option("--json", "print JSON")

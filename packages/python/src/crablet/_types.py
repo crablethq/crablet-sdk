@@ -68,7 +68,7 @@ class SandboxInfo:
     expires_at: datetime | None
     paused_at: datetime | None
     stopped_at: datetime | None
-    stop_reason: Literal["deleted", "expired", "create_failed", "lost"] | None
+    stop_reason: Literal["deleted", "expired", "create_failed", "lost", "no_credit"] | None
     #: ``ci`` for a sandbox that runs a GitHub Actions job.
     managed_by: Literal["ci"] | None
     snapshot_id: str | None

@@ -1,6 +1,6 @@
 {
   "name": "crablet",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Command line for Crablet: cloud Linux sandboxes for your agents",
   "keywords": [
     "agents",
@@ -38,8 +38,10 @@
   },
   "devDependencies": {
     "@types/node": "^22",
+    "@types/ws": "8.18.2",
     "typescript": "^6.0.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "ws": "8.23.4"
   },
   "license": "MIT",
   "repository": {

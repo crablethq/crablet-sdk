@@ -10,6 +10,7 @@ import { addRunCommands, sandboxFirst } from "./commands/run.ts"
 import { addSandboxCommands } from "./commands/sandboxes.ts"
 import { addShellCommand } from "./commands/shell.ts"
 import { addSnapshotCommands } from "./commands/snapshots.ts"
+import { addSshCommands } from "./commands/ssh.ts"
 import { addUpdateCommand } from "./commands/update.ts"
 import { CliError } from "./errors.ts"
 import { onReaderLeft } from "./follow.ts"
@@ -17,6 +18,7 @@ import { VERSION } from "./version.ts"
 
 const HINTS: Record<string, string> = {
   unauthorized: "Run crablet login again, or check CRABLET_API_KEY.",
+  payment_required: "Add credit at https://crablet.dev/dashboard/billing.",
   sandbox_limit_reached: "See what is live with crablet list.",
   file_exists: "crablet file move --overwrite replaces it.",
   sandbox_not_paused: "See its status with crablet get.",
@@ -59,6 +61,7 @@ In CI, set CRABLET_API_KEY instead of signing in. Docs: https://docs.crablet.dev
   )
 addRunCommands(program)
 addShellCommand(program)
+addSshCommands(program)
 addSandboxCommands(program)
 addSnapshotCommands(program)
 addFileCommands(program)
@@ -76,9 +79,14 @@ const args = process.argv.slice(2)
 
 /**
  * `run`, `exec` and `logs -f` end with the command's own exit code, so theirs
- * has to be one that few programs use. It is the one `docker run` has.
+ * has to be one that few programs use. It is the one `docker run` has. `ssh`
+ * has its own.
  */
-const failed = ["run", "exec", "logs"].includes(args[0] ?? "") ? 125 : 1
+const failed = ["run", "exec", "logs"].includes(args[0] ?? "")
+  ? 125
+  : args[0] === "ssh"
+    ? 255
+    : 1
 
 try {
   await program.parseAsync(sandboxFirst(args), { from: "user" })

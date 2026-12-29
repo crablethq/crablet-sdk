@@ -26,7 +26,11 @@ export async function liveSandboxes(crablet: Crablet): Promise<SandboxInfo[]> {
  * What starts with `sbx_` is an ID, and anything else a whole name. So a name
  * that is gone never means another sandbox, whose ID happens to start like it.
  */
-export function finder(crablet: Crablet) {
+export function finder(
+  crablet: Crablet,
+  /** How a name is compared. A host can't have spaces, for example. */
+  { normalize = (name: string) => name.trim() } = {}
+) {
   let listed: Promise<SandboxInfo[]> | undefined
   return async (text: string): Promise<SandboxRef> => {
     if (/^sbx_[0-9a-f]{24}$/.test(text)) return crablet.sandbox(text)
@@ -38,7 +42,9 @@ export function finder(crablet: Crablet) {
         "By its name or ID, from crablet list."
       )
     const found = (await (listed ??= liveSandboxes(crablet))).filter((info) =>
-      isId ? info.id.startsWith(text) : info.name === text.trim()
+      isId
+        ? info.id.startsWith(text)
+        : normalize(info.name ?? "") === normalize(text)
     )
     const [first] = found
     if (!first)
@@ -58,5 +64,12 @@ export function finder(crablet: Crablet) {
     return crablet.sandbox(first.id)
   }
 }
+
+/** `My app!` as part of a host name: `my-app`. */
+export const toHostPart = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-|-$/g, "")
 
 export const findSandbox = async (text: string) => finder(await client())(text)

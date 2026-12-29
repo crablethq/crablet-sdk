@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 
 class Terminal:
-    """A connection to the sandbox's interactive shell. A sandbox has one shell,
-    which keeps running when you disconnect; everyone connected shares it.
+    """A connection to the sandbox's interactive shell. Each API key has one shell
+    in it, which keeps running when you disconnect.
 
     Loop over it for what the terminal prints, as raw bytes. Keep reading: the
     shell pauses while 1 MiB waits, and the connection closes after 30 seconds of

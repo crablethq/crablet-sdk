@@ -36,6 +36,7 @@ export {
   type SnapshotOptions,
   type StartOptions,
 } from "./sandbox.ts"
+export { type SshClosed, type SshConnection, type SshOptions } from "./ssh.ts"
 export {
   type Terminal,
   type TerminalClosed,

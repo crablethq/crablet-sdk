@@ -3,6 +3,7 @@ import { CrabletError } from "./errors.ts"
 import { Files } from "./files.ts"
 import { sleep, type Http } from "./http.ts"
 import { Previews } from "./previews.ts"
+import { connectSsh, type SshConnection, type SshOptions } from "./ssh.ts"
 import {
   openTerminal,
   type Terminal,
@@ -130,6 +131,14 @@ export class SandboxRef {
    */
   openTerminal(options: TerminalOptions = {}): Promise<Terminal> {
     return openTerminal(this.#http, this.id, options)
+  }
+
+  /**
+   * Connects an SSH client to the sandbox. The command line does this for you:
+   * `crablet ssh`. Works in Node.js, Bun and Deno, like the terminal.
+   */
+  connectSsh(options: SshOptions): Promise<SshConnection> {
+    return connectSsh(this.#http, this.id, options)
   }
 
   /**

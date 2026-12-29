@@ -16,6 +16,7 @@ import { text } from "node:stream/consumers"
 import { beforeEach, describe, expect, onTestFinished, test } from "vitest"
 
 import { browserCommand } from "../src/browser-login.ts"
+import { selfCommand } from "../src/commands/ssh.ts"
 import { API_KEY, FakeApi, LOGIN_KEY } from "./api.ts"
 
 /** The source, or an executable made from it (scripts/build-executable.mjs). */
@@ -47,6 +48,7 @@ function spawnCli(args: string[], { stdin = "", env }: Options = {}) {
     cwd: here,
     env: {
       PATH: process.env.PATH,
+      HOME: here,
       XDG_CONFIG_HOME: path.join(here, "config"),
       CRABLET_API_URL: api.url,
       CRABLET_API_KEY: API_KEY,
@@ -438,6 +440,129 @@ test("top shows the machine, and kill takes a PID", async () => {
   const killed = await crablet(["kill", id, "42", "-s", "SIGKILL"])
   expect(killed.exitCode).toBe(0)
   expect(api.killed).toEqual([["42", "SIGKILL"]])
+})
+
+describe("ssh", () => {
+  const sshFile = (name: string) =>
+    readFile(path.join(here, "config/crablet/ssh", name), "utf8")
+
+  test("the proxy joins ssh to the sandbox that the host names", async () => {
+    const { id } = api.add({ name: "My app!" })
+    api.add({ name: "other" })
+    let publicKey: string | null = null
+    api.ssh = (socket, key) => {
+      publicKey = key
+      socket.send(Buffer.from("SSH-2.0-server\r\n"))
+      socket.on("message", (data) => {
+        socket.send(data)
+        socket.close(1000)
+      })
+    }
+    for (const host of ["my-app.crablet", `${id}.crablet`, "sbx_1f.crablet"]) {
+      // ssh keeps it open.
+      const { child, done } = start(["ssh-proxy", host], { stdin: null })
+      child.stdin.write("SSH-2.0-client\r\n")
+      expect(await done).toEqual({
+        exitCode: 0,
+        stdout: "SSH-2.0-server\r\nSSH-2.0-client\r\n",
+        stderr: "",
+      })
+    }
+    // Nor is it an error when ssh is the one to end it.
+    api.ssh = () => {}
+    expect(await crablet(["ssh-proxy", "my-app.crablet"])).toMatchObject({
+      exitCode: 0,
+      stderr: "",
+    })
+    expect(`${publicKey}\n`).toBe(await sshFile("id_ed25519.pub"))
+    expect(
+      (await stat(path.join(here, "config/crablet/ssh/id_ed25519"))).mode &
+        0o777
+    ).toBe(0o600)
+  })
+
+  test("the proxy says why it can't connect", async () => {
+    api.add({ name: "web" })
+    for (const [code, reason, message] of [
+      [4000, "This sandbox has no SSH server", "This sandbox has no SSH"],
+      [1001, "", "The sandbox paused or stopped"],
+      [1011, "", "broke off"],
+    ] as const) {
+      api.ssh = (socket) => socket.close(code, reason)
+      const { exitCode, stderr } = await crablet(["ssh-proxy", "web.crablet"])
+      expect(exitCode).toBe(1)
+      expect(stderr).toContain(message)
+    }
+    for (const host of ["nope.crablet", `${NOT_THERE}.crablet`]) {
+      const { exitCode, stdout, stderr } = await crablet(["ssh-proxy", host])
+      expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" })
+      expect(stderr).toMatch(/^Error: /)
+    }
+  })
+
+  test("runs this computer's ssh, with its options and exit code", async () => {
+    const { id } = api.add({ name: "web" })
+    const bin = path.join(here, "bin")
+    await mkdir(bin)
+    await writeFile(
+      path.join(bin, "ssh"),
+      '#!/bin/sh\nprintf "%s\\n" "$@"\nexit 9\n',
+      { mode: 0o755 }
+    )
+    const { exitCode, stdout } = await crablet(
+      ["ssh", "web", "-L", "3000:localhost:3000", "ls", "--all"],
+      { env: { PATH: `${bin}:${process.env.PATH}` } }
+    )
+    expect(exitCode).toBe(9)
+    const words = stdout.trimEnd().split("\n")
+    expect(words).toContain("User=crablet")
+    expect(words.slice(words.indexOf(`${id}.crablet`))).toEqual([
+      ...[`${id}.crablet`, "-L", "3000:localhost:3000", "ls", "--all"],
+    ])
+
+    const wrong = await crablet(["ssh", "nope"])
+    expect(wrong.exitCode).toBe(255)
+    expect(wrong.stderr).toContain('No live sandbox has the name "nope"')
+  })
+
+  test("setup makes sandboxes SSH hosts, once", async () => {
+    const signedOut = await crablet(["ssh-setup"])
+    expect(signedOut.stderr).toContain("can't see your CRABLET_API_KEY")
+
+    const env = { CRABLET_API_KEY: undefined }
+    await crablet(["login", "--api-key"], { env, stdin: API_KEY })
+    await mkdir(path.join(here, ".ssh"))
+    const theirs = path.join(here, ".ssh/config")
+    await writeFile(theirs, "Host mine\n  User me\n")
+    for (const _ of [1, 2])
+      expect((await crablet(["ssh-setup"], { env })).exitCode).toBe(0)
+
+    const ours = path.join(here, "config/crablet/ssh/config")
+    expect(await readFile(theirs, "utf8")).toBe(
+      `Include "${ours}"\n\nHost mine\n  User me\n`
+    )
+    const resolved = execFileSync("ssh", ["-G", "-F", theirs, "web.crablet"], {
+      encoding: "utf8",
+    })
+    expect(resolved).toContain("\nuser crablet\n")
+    expect(resolved).toContain(`XDG_CONFIG_HOME=${path.join(here, "config")} `)
+    expect(resolved).toMatch(/\nproxycommand env .* ssh-proxy %n\n/)
+    expect(
+      execFileSync("ssh", ["-G", "-F", theirs, "mine"], { encoding: "utf8" })
+    ).not.toContain("proxycommand")
+  })
+
+  test("the setup survives an update", () => {
+    expect(
+      selfCommand(
+        "/opt/homebrew/Cellar/crablet/0.5.0/bin/crablet",
+        "/$bunfs/root/crablet"
+      )
+    ).toEqual(["/opt/homebrew/opt/crablet/bin/crablet"])
+    expect(
+      selfCommand("/usr/bin/node", "/usr/lib/crablet/dist/commands/ssh.js")
+    ).toEqual(["/usr/bin/node", "/usr/lib/crablet/dist/main.js"])
+  })
 })
 
 describe("the API key", () => {

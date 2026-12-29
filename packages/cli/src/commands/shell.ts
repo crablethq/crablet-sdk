@@ -111,10 +111,9 @@ async function reconnect(
 export function addShellCommand(program: Command) {
   program
     .command("shell")
-    .alias("ssh")
     .summary("Open an interactive shell in a sandbox")
     .description(
-      "Open an interactive shell in a sandbox.\n\nA sandbox has one shell. It keeps running when you leave with Ctrl-] or lose the connection, and everyone who opens it shares it. exit ends it. It isn't SSH, so it needs no key or port."
+      "Open an interactive shell in a sandbox.\n\nIt keeps running when you leave with Ctrl-] or lose the connection, and opening it again brings you back to it. exit ends it. Each API key has its own. For port forwarding, or an editor that connects over SSH: crablet ssh."
     )
     .argument("<sandbox>", SANDBOX)
     .action(shell)

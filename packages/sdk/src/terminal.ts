@@ -26,15 +26,9 @@ const PING_MS = 30_000
 /** WebSocket.OPEN, which not every runtime's types have on a socket. */
 const OPEN = 1
 
-/** Node's, Bun's and Deno's WebSocket take headers. A browser's doesn't. */
-type HeaderWebSocket = new (
-  url: string,
-  options: { headers: Record<string, string> }
-) => WebSocket
-
 /**
- * A connection to the sandbox's interactive shell. A sandbox has one shell,
- * which keeps running when you disconnect; everyone connected shares it.
+ * A connection to the sandbox's interactive shell. Each API key has one
+ * shell in it, which keeps running when you disconnect.
  */
 export class Terminal {
   /**
@@ -132,9 +126,7 @@ export async function openTerminal(
   const { cols, rows, signal } = options
   signal?.throwIfAborted()
   const path = `/sandboxes/${encodeURIComponent(sandboxId)}`
-  const { url, headers } = http.webSocket(`${path}/terminal`, { cols, rows })
-  const socket = new (WebSocket as unknown as HeaderWebSocket)(url, { headers })
-  socket.binaryType = "arraybuffer"
+  const socket = http.openWebSocket(`${path}/terminal`, { cols, rows })
   // Made now, so no output is missed.
   const terminal = new Terminal(socket)
 
