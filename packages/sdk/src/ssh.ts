@@ -1,10 +1,20 @@
-import { ConnectionError } from "./errors.ts"
+import { ApiError, ConnectionError } from "./errors.ts"
 import type { Http } from "./http.ts"
 import type { RequestOptions, SandboxInfo } from "./types.ts"
 
 export interface SshOptions extends RequestOptions {
   /** Who may log in, such as `ssh-ed25519 AAAA…`: what a `.pub` file holds. */
   publicKey: string
+  /**
+   * For an app that stays connected all day. An SSH connection keeps the sandbox
+   * from pausing. With `true` it does so only while something happens in it, not
+   * by its heartbeats alone.
+   *
+   * It doesn't resume a sandbox that paused under the app either, however often
+   * the app tries: `connectSsh` then throws `sandbox_not_running`. It does if
+   * nothing tried for 3 minutes, for example because the computer slept.
+   */
+  background?: boolean
 }
 
 /**
@@ -32,11 +42,14 @@ export interface SshClosed {
 export async function connectSsh(
   http: Http,
   sandboxId: string,
-  { publicKey, signal }: SshOptions
+  { publicKey, background, signal }: SshOptions
 ): Promise<SshConnection> {
   signal?.throwIfAborted()
   const path = `/sandboxes/${encodeURIComponent(sandboxId)}`
-  const socket = http.openWebSocket(`${path}/ssh`, { publicKey })
+  const socket = http.openWebSocket(`${path}/ssh`, {
+    publicKey,
+    background: background ? "true" : undefined,
+  })
 
   // Made now, so nothing is missed. It needs no limit: an SSH server sends about
   // 2 MiB per channel until its client has read them.
@@ -87,6 +100,15 @@ export async function connectSsh(
   signal?.throwIfAborted()
   if (opened) return { readable, writable, closed }
 
+  if (background) {
+    const { status } = await http.json<SandboxInfo>("GET", path, { signal })
+    if (status === "paused" || status === "pausing")
+      throw new ApiError(
+        409,
+        "sandbox_not_running",
+        `Sandbox ${sandboxId} is paused, because nobody used it. Resume it to go on.`
+      )
+  }
   // A failed WebSocket doesn't say why. Mostly the sandbox couldn't resume, so
   // the answer to this does.
   await http.json<SandboxInfo>("POST", `${path}/resume`, { signal })

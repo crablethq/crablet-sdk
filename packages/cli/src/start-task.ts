@@ -22,6 +22,12 @@ import {
 /** What the names of SSH hosts end with, so that SSH knows which are sandboxes. */
 export const SUFFIX = ".crablet"
 
+/**
+ * What they end with for an app that stays connected all day. Its connection
+ * doesn't keep the sandbox from pausing while nobody uses it.
+ */
+export const APP_SUFFIX = `.app${SUFFIX}`
+
 export interface TaskOptions extends SandboxOptions {
   repo?: string
   branch?: string

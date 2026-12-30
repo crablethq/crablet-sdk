@@ -21,7 +21,10 @@ function parsePort(text: string): number {
 async function open(
   id: string,
   port: string,
-  { json, ...options }: { access?: PreviewAccess; host?: PreviewHost } & Json
+  {
+    json,
+    ...options
+  }: { access?: PreviewAccess; host?: PreviewHost; background?: boolean } & Json
 ) {
   const number = parsePort(port)
   const { previews } = await findSandbox(id)
@@ -85,6 +88,14 @@ Examples:
         "--host <host>",
         "the Host header your server gets. localhost: with its port, for dev servers. public: the URL's own, for servers that check signatures over it (default: localhost)"
       ).choices(["localhost", "public"])
+    )
+    .option(
+      "--background",
+      "for an app that stays connected all day: its WebSocket keeps the sandbox from pausing only while something happens in it"
+    )
+    .option(
+      "--no-background",
+      "end that: an open WebSocket counts as use again"
     )
     .option("--json", "print JSON")
     .action(open)

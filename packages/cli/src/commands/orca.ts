@@ -28,9 +28,9 @@ import {
 } from "../source.ts"
 import {
   addSourceOptions,
+  APP_SUFFIX,
   checkFork,
   startTask,
-  SUFFIX,
   type Task,
 } from "../start-task.ts"
 import { isSshSetUp, setUpSsh, thisCrablet, USER } from "./ssh.ts"
@@ -82,7 +82,13 @@ interface Workspace {
   /** Orca's ID for this machine. */
   instanceId?: string
   workspaceName?: string
-  recipeResult?: { userData?: { sandboxId?: string } }
+  recipeResult?: RecipeResult
+}
+
+/** What toResult() made, at least once. */
+interface RecipeResult {
+  connection?: { target?: object }
+  userData?: { sandboxId?: string }
 }
 
 /**
@@ -102,6 +108,9 @@ function toName({ instanceId, workspaceName }: Workspace): string {
 const toHttps = (url: string) =>
   url.replace(/^(?:ssh:\/\/)?git@github\.com[:/]/, "https://github.com/")
 
+/** Orca stays connected as long as it's open. */
+const toHost = (sandboxId: string) => `${sandboxId}${APP_SUFFIX}`
+
 /** For Orca. A workspace is the whole repository, not a worktree of it. */
 const toResult = ({ sandbox, folder }: Task, label: string) => ({
   schemaVersion: 2,
@@ -110,7 +119,7 @@ const toResult = ({ sandbox, folder }: Task, label: string) => ({
     type: "ssh",
     projectRoot: folder,
     // The rest is in the configuration that `setup` made.
-    target: { label, host: `${sandbox.id}${SUFFIX}`, port: 22, username: USER },
+    target: { label, host: toHost(sandbox.id), port: 22, username: USER },
   },
   userData: { sandboxId: sandbox.id },
 })
@@ -206,8 +215,10 @@ async function resume() {
   const sandbox = await sandboxOf(workspace)
   note("Resuming the sandbox…")
   await sandbox.resume()
-  // Its address is the same as before.
-  await printJson(workspace.recipeResult)
+  // Workspaces from before APP_SUFFIX get their new address this way.
+  const { connection, ...result } = workspace.recipeResult!
+  const target = { ...connection?.target, host: toHost(sandbox.id) }
+  await printJson({ ...result, connection: { ...connection, target } })
 }
 
 async function destroy() {
@@ -237,7 +248,7 @@ export function addOrcaCommands(program: Command) {
       .description(
         `Let Orca on this computer start a sandbox for each workspace and connect to it. Do it once.
 
-With options, run it in a repository that you have in Orca: they say what its new workspaces start from. Without --fork or --snapshot, that is a clone in a new sandbox. They are saved in the repository's own Git configuration, and stay until you run this with others.
+In a repository on GitHub, it also gets a sandbox ready with you that new workspaces are copies of. Run it there again to change that sandbox. With options, it asks nothing: they say what new workspaces start from instead. All of it is saved in the repository's own Git configuration.
 
 A copy made with --fork has the secrets of the sandbox, such as the one for GitHub. Of a --secret given here, only the variable's name is saved: Orca needs the variable each time, and has none of your shell's when you open it as an app.`
       )

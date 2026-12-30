@@ -21,6 +21,7 @@ class AsyncPreviews:
         *,
         access: Literal["workspace", "link"] | None = None,
         host: Literal["localhost", "public"] | None = None,
+        background: bool | None = None,
     ) -> Preview:
         """Gives a port a URL for the browser. The server must listen on 0.0.0.0.
         A port that is already open keeps its URL.
@@ -33,13 +34,23 @@ class AsyncPreviews:
         with its port, which dev servers accept, or ``public`` for the URL's own
         host, for a server that checks signatures over its URL. Left out, a new
         preview is ``localhost`` and an open one stays as it is.
+
+        ``background`` is for an app that stays connected all day. An open
+        WebSocket keeps the sandbox from pausing. With ``True`` it does so only
+        while something happens in it, not by its heartbeats alone. Left out, a
+        new preview has ``False`` and an open one stays as it is.
         """
         return parse(
             Preview,
             await self._http.json(
                 "POST",
                 self._path,
-                json={"port": port, "access": access, "host": host},
+                json={
+                    "port": port,
+                    "access": access,
+                    "host": host,
+                    "background": background,
+                },
                 repeatable=True,
             ),
         )

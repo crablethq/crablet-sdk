@@ -106,7 +106,14 @@ export class FakeApi {
   /** Processes that were stopped by their PID. */
   readonly killed: [pid: string, signal: string][] = []
   /** Every one that was opened. */
-  readonly previews: { port: number; access: string; host: string }[] = []
+  readonly previews: {
+    port: number
+    access: string
+    host: string
+    background: boolean
+  }[] = []
+  /** The query of every SSH connection. */
+  readonly sshQueries: URLSearchParams[] = []
   /** What answers an SSH connection. */
   ssh: (socket: WebSocket, publicKey: string | null) => void = () => {}
   /** Sandboxes whose home isn't `/home`, which the others share. */
@@ -140,8 +147,11 @@ export class FakeApi {
           })
         })
       const id = /^\/v1\/sandboxes\/(\w+)\/ssh$/.exec(url.pathname)?.[1]
-      if (!this.sandboxes.some((sandbox) => sandbox.id === id))
-        return socket.end("HTTP/1.1 404 Not Found\r\n\r\n")
+      const sandbox = this.sandboxes.find((sandbox) => sandbox.id === id)
+      if (!sandbox) return socket.end("HTTP/1.1 404 Not Found\r\n\r\n")
+      this.sshQueries.push(url.searchParams)
+      if (sandbox.status === "paused" && url.searchParams.has("background"))
+        return socket.end("HTTP/1.1 409 Conflict\r\n\r\n")
       sockets.handleUpgrade(request, socket, head, (webSocket) =>
         this.ssh(webSocket, url.searchParams.get("publicKey"))
       )
@@ -322,10 +332,22 @@ export class FakeApi {
     }
     if (part === "exec") return json(202, { execId: this.#start(input(), id) })
     if (part === "previews") {
-      const { port, access = "workspace", host = "localhost" } = input()
-      this.previews.push({ port, access, host })
+      const {
+        port,
+        access = "workspace",
+        host = "localhost",
+        background = false,
+      } = input()
+      this.previews.push({ port, access, host, background })
       const url = `https://${port}-preview.example/`
-      return json(200, { port, access, ownerId: null, host, url })
+      return json(200, {
+        port,
+        access,
+        ownerId: null,
+        host,
+        background,
+        url,
+      })
     }
     if (part === "system") return json(200, SYSTEM)
     if (part === "processes") {

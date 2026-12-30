@@ -68,4 +68,18 @@ describe("ssh", () => {
     expect(error).toBeInstanceOf(ApiError)
     expect(error.code).toBe("sandbox_limit_reached")
   })
+
+  it("doesn't resume a paused sandbox in the background", async () => {
+    const { crablet, requests } = await serve([
+      json(409, {}),
+      json(200, { id: "sbx_1", status: "paused" }),
+    ])
+    const error = await crablet
+      .sandbox("sbx_1")
+      .connectSsh({ publicKey, background: true })
+      .catch((e) => e)
+    expect(error).toMatchObject({ code: "sandbox_not_running", status: 409 })
+    expect(requests.map(({ method }) => method)).toEqual(["GET", "GET"])
+    expect(requests[0]!.url).toContain("background=true")
+  })
 })

@@ -126,7 +126,13 @@ async function serve(
   const [{ url }, code] = await Promise.all([
     // T3 Code can't sign in to Crablet, and has a login of its own. Its app
     // signs the URL that it asks, and its server checks that it has that URL.
-    sandbox.previews.open(PORT, { access: "link", host: "public", signal }),
+    // It stays connected as long as it's open.
+    sandbox.previews.open(PORT, {
+      access: "link",
+      host: "public",
+      background: true,
+      signal,
+    }),
     run(PAIR),
   ])
   const { credential } = JSON.parse(code.slice(code.indexOf("{"))) as {
@@ -187,7 +193,7 @@ async function show({ url, pairingUrl, name }: Server, { web, link }: Options) {
 }
 
 const afterwards = (name: string) => `
-It doesn't pause while T3 Code is connected. To pause it: crablet pause ${name}
+It pauses when no agent works and nobody uses it, also while T3 Code is open.
 To wake it, or to connect another device: crablet t3 ${name}
 When you are done: crablet delete ${name}
 T3 Code's app keeps it in its list until you remove it there, under Settings > Environments.`

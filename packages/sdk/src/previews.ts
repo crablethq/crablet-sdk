@@ -20,6 +20,13 @@ export interface OpenPreviewOptions extends RequestOptions {
    * an open one stays as it is.
    */
   host?: PreviewHost
+  /**
+   * For an app that stays connected all day. An open WebSocket keeps the sandbox
+   * from pausing. With `true` it does so only while something happens in it, not
+   * by its heartbeats alone. Left out, a new preview has `false` and an open one
+   * stays as it is.
+   */
+  background?: boolean
 }
 
 /** The preview URLs of one sandbox. */
@@ -38,10 +45,10 @@ export class Previews {
    * port that is already open keeps its URL.
    */
   open(port: number, options: OpenPreviewOptions = {}): Promise<Preview> {
-    const { access, host, signal } = options
+    const { access, host, background, signal } = options
     return this.#http.json("POST", this.#path, {
       signal,
-      json: { port, access, host },
+      json: { port, access, host, background },
       repeatable: true,
     })
   }

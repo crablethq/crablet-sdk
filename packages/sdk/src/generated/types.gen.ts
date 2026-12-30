@@ -396,6 +396,10 @@ export type Preview = {
      */
     host: 'localhost' | 'public';
     /**
+     * Whether its open WebSockets keep the sandbox from pausing only while something happens in them.
+     */
+    background: boolean;
+    /**
      * Where to open it, until it is closed or the sandbox stops.
      */
     url: string;
@@ -2233,6 +2237,10 @@ export type OpenPreviewData = {
          * What your server gets as the `Host` header: `localhost` with its port, which dev servers accept, or the preview's `public` host, for a server that checks signatures over its own URL. A new preview is `localhost` when you leave this out, and an open one stays as it is.
          */
         host?: 'localhost' | 'public';
+        /**
+         * For an app that stays connected all day. An open WebSocket keeps the sandbox from pausing. With `true` it does so only while something happens in it, not by its heartbeats alone. A new preview has `false` when you leave this out, and an open one stays as it is.
+         */
+        background?: boolean;
     };
     path: {
         /**

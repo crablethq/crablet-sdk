@@ -254,6 +254,9 @@ class Preview:
     owner_id: str | None
     #: What the server gets as the ``Host`` header.
     host: Literal["localhost", "public"]
+    #: Whether its open WebSockets keep the sandbox from pausing only while
+    #: something happens in them.
+    background: bool
     url: str
 
 

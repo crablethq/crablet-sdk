@@ -82,7 +82,7 @@ This runs the `ssh` of your computer, so what you write behind the sandbox is fo
 crablet ssh-setup
 ```
 
-Then every sandbox is an SSH host, by its name or ID with `.crablet` behind it: `ssh web.crablet`, `scp notes.md web.crablet:`, or `web.crablet` as the host in VS Code, Cursor, Zed and T3 Code. In a name, anything but letters and digits becomes a hyphen. Connecting resumes the sandbox, and it doesn't pause while you are connected.
+Then every sandbox is an SSH host, by its name or ID with `.crablet` behind it: `ssh web.crablet`, `scp notes.md web.crablet:`, or `web.crablet` as the host in VS Code, Cursor, Zed and T3 Code. In a name, anything but letters and digits becomes a hyphen. Connecting resumes the sandbox, and it doesn't pause while you are connected. For an app that stays connected all day, use `web.app.crablet`: then it [pauses when nobody uses it](https://docs.crablet.dev/guides/ssh#apps-that-stay-connected).
 
 ## Give each task its own sandbox
 
@@ -119,7 +119,7 @@ crablet t3 fix-login --link   # a link for one more device
 
 The first time in a repository, it gets a sandbox ready with you, the same one that `crablet orca setup` makes: it has the repository, a token to push with, and your agent, signed in. Each task starts as a copy of it. To start from something else, add `--snapshot`, `--fork` or `--repo`, as with `task`.
 
-The app connects to a [preview URL](https://docs.crablet.dev/guides/previews) that anyone can reach, but only devices that you paired get in. The link that `--link` prints works once, within 5 minutes. Treat it like a password. The sandbox doesn't pause while T3 Code is connected, so pause it yourself with `crablet pause fix-login`. After you delete a sandbox, remove it in T3 Code too, under **Settings → Environments**.
+The app connects to a [preview URL](https://docs.crablet.dev/guides/previews) that anyone can reach, but only devices that you paired get in. The link that `--link` prints works once, within 5 minutes. Treat it like a password. The sandbox pauses when no agent works and nobody uses it, also while T3 Code is open. After you delete a sandbox, remove it in T3 Code too, under **Settings → Environments**.
 
 ## Look around in the files
 

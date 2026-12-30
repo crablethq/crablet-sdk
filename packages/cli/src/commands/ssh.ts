@@ -7,8 +7,10 @@ import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Readable, Writable } from "node:stream"
+import { setTimeout as sleep } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 
+import { ApiError, type SshConnection } from "@crablethq/sdk"
 import type { Command } from "commander"
 
 import { client } from "../client.ts"
@@ -17,7 +19,7 @@ import { CliError } from "../errors.ts"
 import { finder, findSandbox, SANDBOX, toHostPart } from "../find.ts"
 import { print, warn } from "../output.ts"
 import { quote, type Env } from "../parse.ts"
-import { SUFFIX } from "../start-task.ts"
+import { APP_SUFFIX, SUFFIX } from "../start-task.ts"
 
 /** The user that each sandbox has for this. */
 export const USER = "crablet"
@@ -220,14 +222,40 @@ For other editors and apps: https://docs.crablet.dev/guides/ssh`
   )
 }
 
+/**
+ * How long an app waits for the answer that its sandbox is paused. Orca tries
+ * again at once, whatever the answer, and otherwise did so ten times a second.
+ */
+const PAUSED_ANSWER_MS = 15_000
+
 /** SSH's ProxyCommand: its stdin and stdout are the connection. */
 async function proxy(host: string) {
+  const background = host.endsWith(APP_SUFFIX)
+  const suffix = [APP_SUFFIX, SUFFIX, ""].find((end) => host.endsWith(end))!
   const find = finder(await client(), { normalize: toHostPart })
   const [sandbox, publicKey] = await Promise.all([
-    find(host.endsWith(SUFFIX) ? host.slice(0, -SUFFIX.length) : host),
+    find(host.slice(0, host.length - suffix.length)),
     ensureKey(process.env).then((file) => readFile(`${file}.pub`, "utf8")),
   ])
-  const connection = await sandbox.connectSsh({ publicKey: publicKey.trim() })
+  let connection: SshConnection
+  try {
+    connection = await sandbox.connectSsh({
+      publicKey: publicKey.trim(),
+      background,
+    })
+  } catch (error) {
+    const isPaused =
+      error instanceof ApiError && error.code === "sandbox_not_running"
+    if (!background || !isPaused) throw error
+    // Until ssh gives up, at most.
+    const gone = once(process.stdin.resume(), "close")
+    await Promise.race([sleep(PAUSED_ANSWER_MS), gone])
+    process.stdin.destroy()
+    throw new CliError(
+      "The sandbox is paused, because nobody used it",
+      `To go on: crablet resume ${sandbox.id}`
+    )
+  }
   // Either way may break off when the other one ends.
   const ignore = () => {}
   const input = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>

@@ -535,6 +535,26 @@ describe("ssh", () => {
     ).toBe(0o600)
   })
 
+  test("an app's connection doesn't resume the sandbox", async () => {
+    const { id } = api.add({ name: "web" })
+    api.ssh = (socket) => socket.close(1000)
+    for (const host of ["web.app.crablet", "web.crablet"])
+      expect(await crablet(["ssh-proxy", host])).toMatchObject({ exitCode: 0 })
+    expect(api.sshQueries.map((query) => query.get("background"))).toEqual([
+      "true",
+      null,
+    ])
+
+    api.sandboxes[0]!.status = "paused"
+    const { exitCode, stderr } = await crablet([
+      "ssh-proxy",
+      `${id}.app.crablet`,
+    ])
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain(`crablet resume ${id}`)
+    expect(statuses()).toEqual(["paused"])
+  })
+
   test("the proxy says why it can't connect", async () => {
     api.add({ name: "web" })
     for (const [code, reason, message] of [
@@ -822,7 +842,7 @@ esac`,
     ])
     // The app signs the URL that it asks, and T3 Code checks that it is its own.
     expect(api.previews).toEqual([
-      { port: 3773, access: "link", host: "public" },
+      { port: 3773, access: "link", host: "public", background: true },
     ])
     const log = await stat(api.path("/home/.t3/crablet.log"))
     expect(log.mode & 0o777).toBe(0o600)
@@ -1001,7 +1021,7 @@ describe("orca", () => {
         projectRoot,
         target: {
           label: name,
-          host: `${sandbox!.id}.crablet`,
+          host: `${sandbox!.id}.app.crablet`,
           port: 22,
           username: "crablet",
         },
@@ -1020,6 +1040,14 @@ describe("orca", () => {
     expect(statuses()).toEqual(["paused"])
     const resumed = await crablet(["orca", "resume"], { env, stdin })
     expect(JSON.parse(resumed.stdout)).toEqual(recipeResult)
+    // One from before gets the address that lets its sandbox pause.
+    const old = structuredClone(recipeResult)
+    old.connection.target.host = `${sandbox!.id}.crablet`
+    const moved = await crablet(["orca", "resume"], {
+      env,
+      stdin: JSON.stringify({ ...JSON.parse(stdin), recipeResult: old }),
+    })
+    expect(JSON.parse(moved.stdout)).toEqual(recipeResult)
     expect(statuses()).toEqual(["running"])
     await crablet(["orca", "destroy"], { env, stdin })
     expect(statuses()).toEqual(["stopped"])

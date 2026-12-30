@@ -1334,6 +1334,9 @@ paths:
                     - localhost
                     - public
                   description: "What your server gets as the `Host` header: `localhost` with its port, which dev servers accept, or the preview's `public` host, for a server that checks signatures over its own URL. A new preview is `localhost` when you leave this out, and an open one stays as it is."
+                background:
+                  type: boolean
+                  description: For an app that stays connected all day. An open WebSocket keeps the sandbox from pausing. With `true` it does so only while something happens in it, not by its heartbeats alone. A new preview has `false` when you leave this out, and an open one stays as it is.
       responses:
         "201":
           description: The preview is open.
@@ -2262,6 +2265,7 @@ components:
         - access
         - ownerId
         - host
+        - background
         - url
       properties:
         port:
@@ -2285,6 +2289,9 @@ components:
             - localhost
             - public
           description: "What the server gets as the `Host` header: `localhost` with its port, or the preview's `public` host."
+        background:
+          type: boolean
+          description: Whether its open WebSockets keep the sandbox from pausing only while something happens in them.
         url:
           type: string
           format: uri
@@ -2294,6 +2301,7 @@ components:
         access: workspace
         ownerId: null
         host: localhost
+        background: false
         url: https://3000-7f3a9c2e41b85d06a1f4e93b-c81d5e07b2f649a3de10758c.crablet.net
     FileInfo:
       type: object
