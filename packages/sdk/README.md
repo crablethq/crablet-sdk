@@ -1,6 +1,6 @@
 # Crablet SDK for TypeScript
 
-[Crablet](https://crablet.dev) gives your agents their own Linux sandbox in the cloud. This package creates sandboxes, runs commands in them and moves files in and out.
+[Crablet](https://crablet.dev) gives your agents their own sandbox in the cloud. This package creates sandboxes, runs commands in them and moves files in and out.
 
 It has no dependencies, and runs on Node.js 22 or newer, Bun, Deno and in Workers.
 

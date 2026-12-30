@@ -1,6 +1,6 @@
 // preview open, list, close
 
-import type { PreviewAccess } from "@crablethq/sdk"
+import type { PreviewAccess, PreviewHost } from "@crablethq/sdk"
 import { Option, type Command } from "commander"
 
 import { CliError } from "../errors.ts"
@@ -21,12 +21,12 @@ function parsePort(text: string): number {
 async function open(
   id: string,
   port: string,
-  options: { access?: PreviewAccess } & Json
+  { json, ...options }: { access?: PreviewAccess; host?: PreviewHost } & Json
 ) {
   const number = parsePort(port)
   const { previews } = await findSandbox(id)
-  const preview = await previews.open(number, { access: options.access })
-  if (options.json) return printJson(preview)
+  const preview = await previews.open(number, options)
+  if (json) return printJson(preview)
   note(
     preview.access === "link"
       ? "Anyone who has the URL can open it."
@@ -79,6 +79,12 @@ Examples:
         "--access <who>",
         "workspace: its members, signed in. link: anyone with the URL (default: workspace)"
       ).choices(["workspace", "link"])
+    )
+    .addOption(
+      new Option(
+        "--host <host>",
+        "the Host header your server gets. localhost: with its port, for dev servers. public: the URL's own, for servers that check signatures over it (default: localhost)"
+      ).choices(["localhost", "public"])
     )
     .option("--json", "print JSON")
     .action(open)

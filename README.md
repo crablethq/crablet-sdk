@@ -1,6 +1,6 @@
 # Crablet
 
-Every agent needs a shell. [Crablet](https://crablet.dev) gives your agents their own Linux sandbox in the cloud.
+Every agent needs a shell. [Crablet](https://crablet.dev) gives your agents their own sandbox in the cloud.
 
 | Package                        | Install                              |
 | ------------------------------ | ------------------------------------ |

@@ -1,6 +1,6 @@
 # Crablet SDK for Python
 
-[Crablet](https://crablet.dev) gives your agents their own Linux sandbox in the cloud. This package creates sandboxes, runs commands in them and moves files in and out.
+[Crablet](https://crablet.dev) gives your agents their own sandbox in the cloud. This package creates sandboxes, runs commands in them and moves files in and out.
 
 It needs Python 3.10 or newer, has types, and works with and without `asyncio`.
 

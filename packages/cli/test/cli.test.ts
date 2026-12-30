@@ -543,8 +543,11 @@ describe("ssh", () => {
     await mkdir(path.join(here, ".ssh"))
     const theirs = path.join(here, ".ssh/config")
     await writeFile(theirs, "Host mine\n  User me\n")
-    for (const _ of [1, 2])
-      expect((await crablet(["ssh-setup"], { env })).exitCode).toBe(0)
+    for (const _ of [1, 2]) {
+      const { exitCode, stdout } = await crablet(["ssh-setup"], { env })
+      expect(exitCode).toBe(0)
+      expect(stdout).toContain("ssh my-app.crablet\n")
+    }
 
     const ours = path.join(here, "config/crablet/ssh/config")
     expect(await readFile(theirs, "utf8")).toBe(
@@ -771,6 +774,10 @@ esac`,
       `serve --host 0.0.0.0 --port 3773 ${api.path("/workspace/project")}`,
       `project add ${api.path("/workspace/project")}`,
       "auth pairing create --ttl 5m --json",
+    ])
+    // The app signs the URL that it asks, and T3 Code checks that it is its own.
+    expect(api.previews).toEqual([
+      { port: 3773, access: "link", host: "public" },
     ])
     const log = await stat(api.path("/home/.t3/crablet.log"))
     expect(log.mode & 0o777).toBe(0o600)

@@ -208,12 +208,15 @@ export async function setUpSsh() {
 async function setup() {
   await setUpSsh()
   await print(
-    `Every sandbox is now an SSH host: its name or ID with ${SUFFIX} behind it, such as web${SUFFIX}.
+    `This computer can now connect to your sandboxes over SSH.
 
-  ssh web${SUFFIX}
-  code --remote ssh-remote+web${SUFFIX} /workspace
+The address of a sandbox is its name with ${SUFFIX} behind it. For one named my-app:
 
-In T3 Code: Settings > Environments > Add environment > SSH, then web${SUFFIX}.`
+  Terminal:  ssh my-app${SUFFIX}
+  VS Code:   code --remote ssh-remote+my-app${SUFFIX} /workspace
+
+To see the names of your sandboxes: crablet list
+For other editors and apps: https://docs.crablet.dev/guides/ssh`
   )
 }
 
@@ -266,7 +269,7 @@ To connect from an editor or another app: crablet ssh-setup`
     .command("ssh-setup")
     .summary("Let editors and other apps connect over SSH")
     .description(
-      `Make every sandbox an SSH host on this computer, for ssh, scp, rsync, VS Code, Cursor, T3 Code and whatever else reads ~/.ssh/config. Do it once.\n\nA sandbox's host is its name or ID with ${SUFFIX} behind it, such as web${SUFFIX}. In a name, anything but letters and digits becomes a hyphen.\n\nThis adds one line to ~/.ssh/config. Delete it to undo this.`
+      `Make every sandbox an SSH host on this computer, for ssh, scp, rsync, editors such as VS Code and Cursor, and whatever else reads ~/.ssh/config. Do it once.\n\nA sandbox's host is its name or ID with ${SUFFIX} behind it, such as web${SUFFIX}. In a name, anything but letters and digits becomes a hyphen.\n\nThis adds one line to ~/.ssh/config. Delete it to undo this.`
     )
     .action(setup)
   program

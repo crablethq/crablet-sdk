@@ -1,5 +1,10 @@
 import type { Http } from "./http.ts"
-import type { Preview, PreviewAccess, RequestOptions } from "./types.ts"
+import type {
+  Preview,
+  PreviewAccess,
+  PreviewHost,
+  RequestOptions,
+} from "./types.ts"
 
 export interface OpenPreviewOptions extends RequestOptions {
   /**
@@ -8,6 +13,13 @@ export interface OpenPreviewOptions extends RequestOptions {
    * is.
    */
   access?: PreviewAccess
+  /**
+   * What your server gets as the `Host` header. `localhost`, with its port, is
+   * what dev servers accept. `public` is the URL's own host, for a server that
+   * checks signatures over its URL. Left out, a new preview is `localhost` and
+   * an open one stays as it is.
+   */
+  host?: PreviewHost
 }
 
 /** The preview URLs of one sandbox. */
@@ -26,10 +38,10 @@ export class Previews {
    * port that is already open keeps its URL.
    */
   open(port: number, options: OpenPreviewOptions = {}): Promise<Preview> {
-    const { access, signal } = options
+    const { access, host, signal } = options
     return this.#http.json("POST", this.#path, {
       signal,
-      json: { port, access },
+      json: { port, access, host },
       repeatable: true,
     })
   }

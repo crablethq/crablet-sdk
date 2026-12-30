@@ -105,6 +105,8 @@ export class FakeApi {
   readonly commands: CommandInput[] = []
   /** Processes that were stopped by their PID. */
   readonly killed: [pid: string, signal: string][] = []
+  /** Every one that was opened. */
+  readonly previews: { port: number; access: string; host: string }[] = []
   /** What answers an SSH connection. */
   ssh: (socket: WebSocket, publicKey: string | null) => void = () => {}
   readonly #execs = new Map<string, Exec>()
@@ -302,9 +304,10 @@ export class FakeApi {
     }
     if (part === "exec") return json(202, { execId: this.#start(input()) })
     if (part === "previews") {
-      const { port, access = "workspace" } = input()
+      const { port, access = "workspace", host = "localhost" } = input()
+      this.previews.push({ port, access, host })
       const url = `https://${port}-preview.example/`
-      return json(200, { port, access, ownerId: null, url })
+      return json(200, { port, access, ownerId: null, host, url })
     }
     if (part === "system") return json(200, SYSTEM)
     if (part === "processes") {

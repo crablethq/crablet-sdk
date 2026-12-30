@@ -16,7 +16,11 @@ class AsyncPreviews:
         self._path = f"/sandboxes/{quote(sandbox_id, safe='')}/previews"
 
     async def open(
-        self, port: int, *, access: Literal["workspace", "link"] | None = None
+        self,
+        port: int,
+        *,
+        access: Literal["workspace", "link"] | None = None,
+        host: Literal["localhost", "public"] | None = None,
     ) -> Preview:
         """Gives a port a URL for the browser. The server must listen on 0.0.0.0.
         A port that is already open keeps its URL.
@@ -24,13 +28,18 @@ class AsyncPreviews:
         ``access`` is ``workspace`` for signed-in members of your workspace, or
         ``link`` for anyone who has the URL. Left out, a new preview is
         ``workspace`` and an open one stays as it is.
+
+        ``host`` is what your server gets as the ``Host`` header: ``localhost``
+        with its port, which dev servers accept, or ``public`` for the URL's own
+        host, for a server that checks signatures over its URL. Left out, a new
+        preview is ``localhost`` and an open one stays as it is.
         """
         return parse(
             Preview,
             await self._http.json(
                 "POST",
                 self._path,
-                json={"port": port, "access": access},
+                json={"port": port, "access": access, "host": host},
                 repeatable=True,
             ),
         )

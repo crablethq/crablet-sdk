@@ -120,8 +120,9 @@ async function serve(
   })
   if (!state.endsWith("running")) await sandbox.start(inLogin(SERVE))
   const [{ url }, code] = await Promise.all([
-    // T3 Code can't sign in to Crablet, and has a login of its own.
-    sandbox.previews.open(PORT, { access: "link", signal }),
+    // T3 Code can't sign in to Crablet, and has a login of its own. Its app
+    // signs the URL that it asks, and its server checks that it has that URL.
+    sandbox.previews.open(PORT, { access: "link", host: "public", signal }),
     run(PAIR),
   ])
   const { credential } = JSON.parse(code.slice(code.indexOf("{"))) as {

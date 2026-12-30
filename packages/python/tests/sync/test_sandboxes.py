@@ -231,13 +231,14 @@ def test_previews(api: Api) -> None:
         "port": 3000,
         "access": "workspace",
         "ownerId": None,
+        "host": "public",
         "url": "https://3000-x.test",
     }
     api.expect(answers("Preview", preview), raw(200, b'{"previews": []}'), raw(204))
     with client(api) as crablet:
         previews = crablet.sandbox("sbx_1").previews
-        assert (previews.open(3000)).url == "https://3000-x.test"
+        assert (previews.open(3000, host="public")).host == "public"
         assert previews.list() == []
         previews.close(3000)
-    assert api.requests[0].json == {"port": 3000}
+    assert api.requests[0].json == {"port": 3000, "host": "public"}
     assert api.seen[2] == "DELETE /v1/sandboxes/sbx_1/previews/3000"

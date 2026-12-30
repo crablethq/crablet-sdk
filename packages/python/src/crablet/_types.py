@@ -252,6 +252,8 @@ class Preview:
     access: Literal["private", "workspace", "link"]
     #: The user a ``private`` preview is for.
     owner_id: str | None
+    #: What the server gets as the ``Host`` header.
+    host: Literal["localhost", "public"]
     url: str
 
 

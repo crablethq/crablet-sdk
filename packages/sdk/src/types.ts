@@ -35,6 +35,8 @@ export type Signal = "SIGTERM" | "SIGINT" | "SIGKILL"
 
 /** Who can open a preview URL. `private` is only for the dashboard. */
 export type PreviewAccess = "workspace" | "link"
+/** What a server in a sandbox gets as its `Host` header. */
+export type PreviewHost = api.Preview["host"]
 
 /** What went wrong. The API can add codes, so don't rely on a closed list. */
 export type ApiErrorCode = api.Error["error"]["code"] | (string & {})

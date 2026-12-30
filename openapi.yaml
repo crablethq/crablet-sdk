@@ -1305,7 +1305,7 @@ paths:
       tags:
         - Previews
       summary: Open a preview URL
-      description: Gives a port in the sandbox a URL that a browser can open. If the port already has one, the URL stays the same and `access` changes who can open it.
+      description: Gives a port in the sandbox a URL that a browser can open. If the port already has one, the URL stays the same, and what you send changes it.
       requestBody:
         required: true
         content:
@@ -1328,6 +1328,12 @@ paths:
                     - workspace
                     - link
                   description: "Who can open the URL: signed-in members of your workspace, or anyone who has the link. A new preview is `workspace` when you leave this out, and an open one stays as it is."
+                host:
+                  type: string
+                  enum:
+                    - localhost
+                    - public
+                  description: "What your server gets as the `Host` header: `localhost` with its port, which dev servers accept, or the preview's `public` host, for a server that checks signatures over its own URL. A new preview is `localhost` when you leave this out, and an open one stays as it is."
       responses:
         "201":
           description: The preview is open.
@@ -2255,6 +2261,7 @@ components:
         - port
         - access
         - ownerId
+        - host
         - url
       properties:
         port:
@@ -2272,6 +2279,12 @@ components:
             - string
             - "null"
           description: The user a `private` preview is for.
+        host:
+          type: string
+          enum:
+            - localhost
+            - public
+          description: "What the server gets as the `Host` header: `localhost` with its port, or the preview's `public` host."
         url:
           type: string
           format: uri
@@ -2280,6 +2293,7 @@ components:
         port: 3000
         access: workspace
         ownerId: null
+        host: localhost
         url: https://3000-7f3a9c2e41b85d06a1f4e93b-c81d5e07b2f649a3de10758c.crablet.net
     FileInfo:
       type: object

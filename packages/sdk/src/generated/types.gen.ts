@@ -392,6 +392,10 @@ export type Preview = {
      */
     ownerId: string | null;
     /**
+     * What the server gets as the `Host` header: `localhost` with its port, or the preview's `public` host.
+     */
+    host: 'localhost' | 'public';
+    /**
      * Where to open it, until it is closed or the sandbox stops.
      */
     url: string;
@@ -2225,6 +2229,10 @@ export type OpenPreviewData = {
          * Who can open the URL: signed-in members of your workspace, or anyone who has the link. A new preview is `workspace` when you leave this out, and an open one stays as it is.
          */
         access?: 'workspace' | 'link';
+        /**
+         * What your server gets as the `Host` header: `localhost` with its port, which dev servers accept, or the preview's `public` host, for a server that checks signatures over its own URL. A new preview is `localhost` when you leave this out, and an open one stays as it is.
+         */
+        host?: 'localhost' | 'public';
     };
     path: {
         /**

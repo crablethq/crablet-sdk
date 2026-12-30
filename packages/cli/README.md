@@ -1,6 +1,6 @@
 # Crablet CLI
 
-Run commands in your own Linux sandbox in the cloud, from your terminal or from a coding agent's. [Crablet](https://crablet.dev) keeps its files while you need them.
+Run commands in your own sandbox in the cloud, from your terminal or from a coding agent's. [Crablet](https://crablet.dev) keeps its files while you need them.
 
 With [Homebrew](https://brew.sh), on macOS and Linux:
 

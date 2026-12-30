@@ -1,12 +1,13 @@
 {
   "name": "@crablethq/sdk",
-  "version": "0.10.0",
-  "description": "TypeScript SDK for Crablet: cloud Linux sandboxes for your agents",
+  "version": "0.10.1",
+  "description": "TypeScript SDK for Crablet: cloud sandboxes for AI agents",
   "keywords": [
     "agents",
     "ai",
+    "ai-agents",
     "crablet",
-    "linux",
+    "code-execution",
     "sandbox"
   ],
   "homepage": "https://docs.crablet.dev",
