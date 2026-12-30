@@ -86,11 +86,16 @@ export class FakeApi {
   url = ""
   /** The folder that stands for a sandbox's `/`. */
   root = ""
+  /** What a pause or a fork keeps. */
+  kept: "files" | "memory" = "memory"
   /** How long creating a sandbox takes. */
   createMs = 0
   readonly sandboxes: Sandbox[] = []
   /** The newest first. */
-  readonly snapshots: { id: string; name: string | null }[] = []
+  readonly snapshots: { id: string; name: string | null; status?: string }[] =
+    []
+  /** What snapshots of Docker images were asked for. */
+  readonly imageSnapshots: unknown[] = []
   readonly requests: string[] = []
   /** What `finish` answers in turn, as a status or the login's. */
   loginAnswers: (number | "pending" | "denied" | "approved")[] = []
@@ -181,6 +186,7 @@ export class FakeApi {
       stoppedAt: status === "stopped" ? createdAt : null,
       managedBy: null,
       snapshotId: null,
+      kept: this.kept,
       network: null,
     }
   }
@@ -229,9 +235,25 @@ export class FakeApi {
     const key = request.headers.authorization?.replace("Bearer ", "")
     if (key !== API_KEY && key !== LOGIN_KEY) return fail(401, "unauthorized")
     const [, , kind, id, part, item, action] = url.pathname.split("/")
-    if (kind === "snapshots" && !id)
+    if (kind === "snapshots" && request.method === "POST") {
+      this.imageSnapshots.push(input())
+      return json(202, { id: "snap_image", status: "building" })
+    }
+    // Ready, or failed if it has this name.
+    if (kind === "snapshots" && id)
       return json(200, {
-        snapshots: this.snapshots,
+        id,
+        status: JSON.stringify(this.imageSnapshots).includes("broken")
+          ? "failed"
+          : "ready",
+        failure: "Docker could not pull it",
+      })
+    if (kind === "snapshots")
+      return json(200, {
+        snapshots: this.snapshots.map((snapshot) => ({
+          status: "ready",
+          ...snapshot,
+        })),
         pageSize: 25,
         total: this.snapshots.length,
       })
@@ -261,6 +283,17 @@ export class FakeApi {
         sandbox.status = "stopped"
         for (const { child } of this.#execs.values()) kill(child, "SIGKILL")
       }
+      return json(200, this.#info(sandbox))
+    }
+    if (part === "fork") {
+      const { count, ...rest } = input()
+      const copies = Array.from({ length: count }, () =>
+        this.add({ ...sandbox.input, ...rest })
+      )
+      return json(201, { sandboxes: copies.map((copy) => this.#info(copy)) })
+    }
+    if (part === "pause") {
+      sandbox.status = "paused"
       return json(200, this.#info(sandbox))
     }
     if (part === "exec") return json(202, { execId: this.#start(input()) })

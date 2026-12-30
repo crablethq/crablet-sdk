@@ -23,7 +23,7 @@ const { exitCode, stdout } = await sandbox.run("python3 -c 'print(6 * 7)'")
 console.log(exitCode, stdout) // 0 42
 ```
 
-`await using` deletes the sandbox at the end of the block. It needs TypeScript or Node.js 24. Without it, call `sandbox.delete()` in a `finally`. A sandbox that you don't delete pauses after 10 minutes without use and keeps its files for 30 days; using it again, for example with `crablet.sandbox(id).run()`, resumes it. To have it deleted at a set time instead, create it with `timeoutSeconds`.
+`await using` deletes the sandbox at the end of the block. It needs TypeScript or Node.js 24. Without it, call `sandbox.delete()` in a `finally`. A sandbox that you don't delete pauses after 10 minutes without use and is kept for 30 days; using it again, for example with `crablet.sandbox(id).run()`, resumes it, and what ran in it goes on. To have it deleted at a set time instead, create it with `timeoutSeconds`.
 
 A command that fails doesn't throw. Check `exitCode`.
 
@@ -126,14 +126,40 @@ const sandbox = await crablet.sandboxes.create({
 })
 ```
 
-## Keep the files for later
+## Pause and go on
 
 ```ts
-await sandbox.pause() // keeps the files and the ID, and stops everything else
-await sandbox.run("ls") // resumes it first; so does resume()
+await sandbox.start("npm run dev")
+await sandbox.pause() // keeps its files, its memory and its ID
+await sandbox.run("curl localhost:3000") // resumes it first: the server still runs
+```
 
+`info.kept` says what a sandbox has from before: `memory`, or `files` if it couldn't keep its memory. Then start its servers again.
+
+## Fork
+
+```ts
+const copies = await sandbox.fork({ count: 3 }) // up to 10
+await Promise.all(copies.map((copy, i) => copy.run(`./try-fix.sh ${i}`)))
+```
+
+Every copy goes on from the same moment, with the files and the running programs of the first. The copies count toward your limit of running sandboxes. Forking ends the terminals and SSH connections of the first; its commands go on.
+
+## Snapshots
+
+A snapshot keeps the files, to start new sandboxes from whenever you want:
+
+```ts
 const snapshot = await sandbox.snapshot({ name: "dependencies installed" })
 const copy = await crablet.sandboxes.create({ snapshotId: snapshot.id })
+```
+
+You can also make one from a [Docker image](https://docs.crablet.dev/guides/snapshots#start-from-a-docker-image):
+
+```ts
+const { id } = await crablet.snapshots.createFromImage("python:3.13-slim")
+await crablet.snapshots.waitUntilReady(id)
+const sandbox = await crablet.sandboxes.create({ snapshotId: id })
 ```
 
 ## Terminal
@@ -160,7 +186,7 @@ To use `ssh` or an editor, install the [`crablet` command](https://docs.crablet.
 
 An aborted call throws the signal's own reason.
 
-The SDK repeats a request that failed on the way or on the server, twice by default (`maxRetries`), if that is safe. Creating a sandbox, starting a command and taking a snapshot are never repeated.
+The SDK repeats a request that failed on the way or on the server, twice by default (`maxRetries`), if that is safe. Creating or forking a sandbox, starting a command and taking a snapshot are never repeated.
 
 ## Options
 

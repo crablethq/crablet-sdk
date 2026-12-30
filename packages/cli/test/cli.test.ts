@@ -675,6 +675,52 @@ describe("task", () => {
   })
 })
 
+describe("snapshots of Docker images", () => {
+  const create = ["snapshot", "create", "--from-image"]
+
+  test("print their ID once they are ready", async () => {
+    const made = await crablet([...create, "acme/app", "--name", "App"])
+    expect(made).toMatchObject({ exitCode: 0, stdout: "snap_image\n" })
+    expect(api.imageSnapshots).toEqual([{ fromImage: "acme/app", name: "App" }])
+
+    const failed = await crablet([...create, "broken"])
+    expect(failed.exitCode).toBe(1)
+    expect(failed.stderr).toContain("could not pull")
+  })
+
+  test("take a password from the standard input", async () => {
+    const login = ["--username", "me", "--password-stdin"]
+    const { exitCode } = await crablet([...create, "acme/app", ...login], {
+      stdin: "s3cret\n",
+    })
+    expect(exitCode).toBe(0)
+    expect(api.imageSnapshots).toEqual([
+      {
+        fromImage: "acme/app",
+        registry: { username: "me", password: "s3cret" },
+      },
+    ])
+    for (const args of [
+      ["snapshot", "create"],
+      ["snapshot", "create", "sbx_1", "--from-image", "a"],
+      [...create, "a", "--username", "me"],
+      ["snapshot", "create", "sbx_1", ...login],
+    ])
+      expect((await crablet(args)).exitCode).toBe(1)
+    expect(api.imageSnapshots).toHaveLength(1)
+  })
+
+  test("start sandboxes by name once they are ready", async () => {
+    api.snapshots.push(
+      { id: "snap_3", name: "app", status: "building" },
+      { id: "snap_2", name: "app", status: "failed" },
+      { id: "snap_1", name: "app" }
+    )
+    await crablet(["create", "--snapshot", "app"])
+    expect(api.sandboxes[0]!.input).toMatchObject({ snapshotId: "snap_1" })
+  })
+})
+
 describe("the API key", () => {
   const signedOut = { CRABLET_API_KEY: undefined }
   const file = () => path.join(here, "config/crablet/config.json")
@@ -861,6 +907,35 @@ test("list and get show sandboxes with and without a deadline", async () => {
   expect(list).toMatch(/now +-\n.* now +in 5m\n$/)
   const { stdout: get } = await crablet(["get", id])
   expect(get).toMatch(/^Pauses: +after 10m without use$/m)
+})
+
+test("fork copies a sandbox, and prints the copies' IDs", async () => {
+  api.add({ name: "web", idleTimeoutSeconds: 300 })
+  const { stdout } = await crablet(["fork", "web", "-n", "2", "--name", "try"])
+  expect(api.sandboxes.slice(1)).toMatchObject([
+    { input: { name: "try", idleTimeoutSeconds: 300 } },
+    { input: { name: "try", idleTimeoutSeconds: 300 } },
+  ])
+  const ids = api.sandboxes.slice(1).map(({ id }) => id)
+  expect(stdout).toBe(`${ids.join("\n")}\n`)
+
+  api.kept = "files"
+  const { stderr } = await crablet(["fork", "web"])
+  expect(stderr).toContain("Only the files were copied")
+  expect(api.sandboxes).toHaveLength(4)
+  for (const count of ["0", "11", "two"])
+    expect((await crablet(["fork", "web", "-n", count])).exitCode).toBe(1)
+  expect(api.sandboxes).toHaveLength(4)
+})
+
+test("pause says whether what ran in it goes on", async () => {
+  // A paused one always has an end.
+  api.add({ name: "web", timeoutSeconds: 300 })
+  expect((await crablet(["pause", "web"])).stderr).toContain(
+    "with what runs in it"
+  )
+  api.kept = "files"
+  expect((await crablet(["pause", "web"])).stderr).toContain("ended")
 })
 
 test("list stops at the first sandbox that stopped", async () => {

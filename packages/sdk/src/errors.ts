@@ -25,9 +25,20 @@ export class ConnectionError extends CrabletError {
   override name = "ConnectionError"
 }
 
+/** A snapshot couldn't be made from its Docker image. The message says why. */
+export class SnapshotFailedError extends CrabletError {
+  override name = "SnapshotFailedError"
+  readonly snapshotId: string
+
+  constructor(snapshotId: string, reason: string) {
+    super(reason)
+    this.snapshotId = snapshotId
+  }
+}
+
 /**
- * Nobody saw the command end, for example because its sandbox expired, was
- * deleted or was paused first.
+ * Nobody saw the command end, for example because its sandbox expired or was
+ * deleted first, or paused without its memory.
  */
 export class CommandLostError extends CrabletError {
   override name = "CommandLostError"

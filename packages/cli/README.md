@@ -63,7 +63,7 @@ You are root in it. With `--user ubuntu`, you are the user `ubuntu`, who has `su
 
 A sandbox goes by its name, its ID or how the ID starts, such as `sbx_7f3a`. If two live sandboxes fit, the command stops and lists their IDs. In a script, use the whole ID, which `create` prints: names don't have to be unique, and a sandbox that stopped only goes by its whole ID.
 
-After 10 minutes without use, the sandbox pauses: its files are kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it. Running commands and an open shell count as use, but a server that nobody visits doesn't. Change the 10 minutes with `--idle-timeout`, or have it deleted at a set time with `--timeout`.
+After 10 minutes without use, the sandbox pauses: it is kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it, and its programs go on where they were. Running commands and an open shell count as use, but a server that nobody visits doesn't. Change the 10 minutes with `--idle-timeout`, or have it deleted at a set time with `--timeout`.
 
 `shell` opens an interactive shell. It keeps running when you leave with Ctrl-], and `exit` ends it.
 
@@ -134,9 +134,24 @@ Members of your workspace can open the URL, signed in. With `--access link`, any
 snapshot=$(crablet snapshot create web --name "dependencies installed")
 crablet run --snapshot $snapshot npm test   # as often as you like
 crablet run --snapshot "dependencies installed" npm test   # its newest with this name
-
-crablet pause web                           # stop now, go on with the next command
 ```
+
+Or start with the files of a [Docker image](https://docs.crablet.dev/guides/snapshots#start-from-a-docker-image):
+
+```bash
+crablet snapshot create --from-image python:3.13-slim --name python
+crablet run --snapshot python python --version
+```
+
+## Pause it, or copy it while it runs
+
+```bash
+crablet pause web                  # stop now, go on with the next command
+crablet fork web --name try        # a copy, with what runs in it
+crablet fork web --count 3         # up to 10, all from the same moment
+```
+
+Both keep the memory too, so a server in the sandbox still runs afterwards, in every copy. `fork` prints the IDs of the copies.
 
 ## Use a token without handing it over
 

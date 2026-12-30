@@ -8,7 +8,8 @@ from types import TracebackType
 from typing import Any, Literal
 from urllib.parse import quote
 
-from .._io_sync import HttpClient
+from .._errors import SnapshotFailedError
+from .._io_sync import HttpClient, sleep
 from .._types import (
     SandboxImage,
     SandboxInfo,
@@ -22,6 +23,9 @@ from .._types import (
 )
 from ._http import Http
 from ._sandbox import Sandbox, SandboxRef
+
+#: Seconds between looks at a snapshot that is being made.
+POLL = 1.0
 
 
 @dataclass(frozen=True)
@@ -61,9 +65,9 @@ class Sandboxes:
         :param user: Who runs its commands and owns its files. ``ubuntu`` has sudo,
             and only the ``base`` image has it. Default: ``root``. A sandbox from a
             snapshot has the snapshot's user.
-        :param idle_timeout_seconds: How long nobody uses it before it pauses and
-            keeps its files, from 60 to 3600. Using it again resumes it. Default:
-            600. Not for the ``ci`` image.
+        :param idle_timeout_seconds: How long nobody uses it before it pauses, from
+            60 to 3600. Using it again resumes it. Default: 600. Not for the ``ci``
+            image.
         :param timeout_seconds: Deletes it after this long instead, from 1 to 3600.
             Not together with ``idle_timeout_seconds``.
         :param name: For telling sandboxes apart. It doesn't have to be unique.
@@ -147,6 +151,44 @@ class Snapshots:
     def __init__(self, http: Http) -> None:
         """Use ``crablet.snapshots``."""
         self._http = http
+
+    def create_from_image(
+        self,
+        image: str,
+        *,
+        name: str | None = None,
+        username: str | None = None,
+        password: str | None = None,
+    ) -> SnapshotInfo:
+        """Starts to make one from a Docker image that is based on Debian, Ubuntu
+        or Alpine: with its files and environment variables. That takes some
+        seconds to some minutes, so ``wait_until_ready()`` comes next. A large
+        sandbox does the work, which counts and costs like any other.
+
+        :param name: For telling snapshots apart. It doesn't have to be unique.
+        :param username: For the registry of a private image.
+        :param password: The same. It can be an access token. Crablet uses it once
+            and doesn't store it.
+        """
+        registry = None
+        if username is not None or password is not None:
+            registry = {"username": username, "password": password}
+        answer = self._http.json(
+            "POST",
+            "/snapshots",
+            json={"fromImage": image, "name": name, "registry": registry},
+        )
+        return parse(SnapshotInfo, answer)
+
+    def wait_until_ready(self, id: str) -> SnapshotInfo:
+        """Raises ``SnapshotFailedError`` if it can't be made."""
+        while True:
+            info = self.get(id)
+            if info.status == "ready":
+                return info
+            if info.status == "failed":
+                raise SnapshotFailedError(id, info.failure or "It failed")
+            sleep(POLL)
 
     def get(self, id: str) -> SnapshotInfo:
         return parse(

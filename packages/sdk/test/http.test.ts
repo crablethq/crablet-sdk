@@ -1,7 +1,12 @@
 import { inspect } from "node:util"
 import { describe, expect, it, vi } from "vitest"
 
-import { ApiError, ConnectionError, Crablet } from "../src/index.ts"
+import {
+  ApiError,
+  ConnectionError,
+  Crablet,
+  SnapshotFailedError,
+} from "../src/index.ts"
 import { VERSION } from "../src/version.ts"
 import packageJson from "../package.json" with { type: "json" }
 import { failure, hangUp, json, serve } from "./server.ts"
@@ -135,5 +140,28 @@ describe("retries", () => {
     await expect(crablet.usage({ signal: controller.signal })).rejects.toBe(
       reason
     )
+  })
+})
+
+describe("snapshots of Docker images", () => {
+  it("are asked for, and waited for", async () => {
+    const { crablet, requests } = await serve([
+      json(202, { id: "snap_1", status: "building" }),
+      json(200, { id: "snap_1", status: "building" }),
+      json(200, { id: "snap_1", status: "ready" }),
+      json(200, { id: "snap_2", status: "failed", failure: "No such image" }),
+    ])
+    const { id } = await crablet.snapshots.createFromImage("acme/app")
+    const ready = await crablet.snapshots.waitUntilReady(id)
+    expect(ready.status).toBe("ready")
+    await expect(crablet.snapshots.waitUntilReady("snap_2")).rejects.toThrow(
+      new SnapshotFailedError("snap_2", "No such image")
+    )
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      "POST /v1/snapshots",
+      "GET /v1/snapshots/snap_1",
+      "GET /v1/snapshots/snap_1",
+      "GET /v1/snapshots/snap_2",
+    ])
   })
 })

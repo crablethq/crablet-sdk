@@ -17,6 +17,7 @@ from ._errors import (
     CommandTimeoutError,
     ConnectionError,
     CrabletError,
+    SnapshotFailedError,
 )
 from ._sync._client import Crablet, Sandboxes, SandboxPage, Snapshots
 from ._sync._command import Command
@@ -47,6 +48,7 @@ from ._types import (
     Signal,
     SnapshotInfo,
     SnapshotPage,
+    SnapshotStatus,
     Space,
     System,
     Usage,
@@ -98,8 +100,10 @@ __all__ = [
     "Secret",
     "SecretRule",
     "Signal",
+    "SnapshotFailedError",
     "SnapshotInfo",
     "SnapshotPage",
+    "SnapshotStatus",
     "Snapshots",
     "Space",
     "System",

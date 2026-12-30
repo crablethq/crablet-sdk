@@ -1,8 +1,9 @@
-// create, list, get, pause, resume, delete
+// create, list, get, fork, pause, resume, delete
 
 import type { SandboxInfo } from "@crablethq/sdk"
 import type { Command } from "commander"
 
+import { CliError } from "../errors.ts"
 import { client } from "../client.ts"
 import { finder, findSandbox, liveSandboxes, SANDBOX } from "../find.ts"
 import {
@@ -92,6 +93,8 @@ async function get(id: string, { json }: Json) {
         : info.expiresAt
           ? { Ends: `${fromNow(info.expiresAt)} (${info.expiresAt})` }
           : { Pauses: ending(info).replace("pauses ", "") }),
+      Kept:
+        info.kept && (info.kept === "memory" ? "files and memory" : "files"),
       "Allowed hosts": network?.allowedHosts
         ? network.allowedHosts.join(", ") || "none"
         : "all",
@@ -104,25 +107,55 @@ async function get(id: string, { json }: Json) {
   )
 }
 
+async function fork(
+  id: string,
+  options: {
+    count?: string
+    name?: string
+    timeout?: string
+    idleTimeout?: string
+  } & Json
+) {
+  const { count = "1", name } = options
+  if (!/^([1-9]|10)$/.test(count))
+    throw new CliError(`--count is a number from 1 to 10, not "${count}"`)
+  const timeouts = toTimeouts(options)
+  const sandbox = await findSandbox(id)
+  note(`Forking ${sandbox.id}…`)
+  const copies = await sandbox.fork({
+    count: Number(count),
+    ...(name && { name }),
+    ...timeouts,
+  })
+  const infos = copies.map(({ info }) => info)
+  if (options.json) return printJson(infos)
+  if (infos.some(({ kept }) => kept === "files"))
+    warn("Only the files were copied. Start the servers again.")
+  await print(infos.map((info) => info.id).join("\n"))
+}
+
 async function pause(id: string, { json }: Json) {
   const sandbox = await findSandbox(id)
-  note("Saving its files…")
+  note("Saving it…")
   const info = await sandbox.pause()
   if (json) return printJson(info)
-  // Another request may still be saving them.
+  // Another request may still be saving it.
   if (info.status !== "paused" || !info.expiresAt)
     return warn(`${info.id} is ${info.status}.`)
   warn(
-    `Paused ${info.id}. Its files are kept until ${info.expiresAt.slice(0, 10)}.`
+    info.kept === "memory"
+      ? `Paused ${info.id}, with what runs in it. It is kept until ${info.expiresAt.slice(0, 10)}.`
+      : `Paused ${info.id}. Its files are kept until ${info.expiresAt.slice(0, 10)}, but what ran in it ended.`
   )
 }
 
 async function resume(
   id: string,
-  options: { timeout?: string; idleTimeout?: string } & Json
+  options: { timeout?: string; idleTimeout?: string; restart?: boolean } & Json
 ) {
   const timeouts = toTimeouts(options)
-  const info = await (await findSandbox(id)).resume(timeouts)
+  const { restart } = options
+  const info = await (await findSandbox(id)).resume({ ...timeouts, restart })
   if (options.json) return printJson(info)
   // One that runs already keeps the timeout it had.
   const ignored = Object.entries(timeouts).some(
@@ -194,11 +227,34 @@ Examples:
     .argument("<sandbox>", SANDBOX)
     .option("--json", "print JSON")
     .action(get)
+  addTimeoutOptions(
+    program
+      .command("fork")
+      .summary("Start copies of a sandbox, with what runs in it")
+      .description(
+        "Start copies of a sandbox, all from the same moment, and print their IDs. Its files are in each of them, and what runs in it goes on there too. The sandbox itself keeps running, or stays paused, but its open shells and SSH connections end. Connect again to go on in them.\n\nWithout a timeout, the copies have the sandbox's."
+      )
+      .argument("<sandbox>", SANDBOX)
+      .option("-n, --count <count>", "how many, 1 to 10 (default: 1)")
+      .option(
+        "--name <name>",
+        "the name of every copy (default: the sandbox's)"
+      )
+  )
+    .option("--json", "print JSON")
+    .addHelpText(
+      "after",
+      `
+Examples:
+  crablet fork web --name experiment
+  for id in $(crablet fork web --count 3); do crablet exec -d $id ./try.sh; done`
+    )
+    .action(fork)
   program
     .command("pause")
-    .summary("Save a sandbox's files and stop it")
+    .summary("Save a sandbox with what runs in it, and stop it")
     .description(
-      "Save a sandbox's files and stop it, to go on later under the same ID. Its commands and servers end. The files are kept for 30 days. The next command resumes it."
+      "Save a sandbox's files and memory and stop it, to go on later under the same ID. It is kept for 30 days. The next command resumes it, and its programs go on where they were."
     )
     .argument("<sandbox>", SANDBOX)
     .option("--json", "print JSON")
@@ -206,11 +262,15 @@ Examples:
   addTimeoutOptions(
     program
       .command("resume")
-      .summary("Start a paused sandbox again from its files")
+      .summary("Let a paused sandbox go on")
       .description(
-        "Start a paused sandbox again from its files. exec, shell, cp and the like do it too, so this is for having it ready, or for another timeout than it had."
+        "Let a paused sandbox go on where it was. exec, shell, cp and the like do it too, so this is for having it ready, or for another timeout than it had."
       )
       .argument("<sandbox>", SANDBOX)
+      .option(
+        "--restart",
+        "start it with its files only, even if its programs could go on"
+      )
   )
     .option("--json", "print JSON")
     .action(resume)

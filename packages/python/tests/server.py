@@ -39,6 +39,7 @@ SANDBOX = {
     "stopReason": None,
     "managedBy": None,
     "snapshotId": None,
+    "kept": None,
     "network": None,
 }
 SNAPSHOT = {
@@ -46,6 +47,9 @@ SNAPSHOT = {
     "name": "Ready",
     "sandboxId": "sbx_1",
     "contents": "files",
+    "status": "ready",
+    "failure": None,
+    "fromImage": None,
     "image": "base",
     "size": "small",
     "user": "root",

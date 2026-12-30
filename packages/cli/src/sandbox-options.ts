@@ -134,9 +134,10 @@ export async function withSnapshot(
 ): Promise<CreateSandboxOptions> {
   const { snapshotId: typed } = options
   if (!typed || typed.startsWith("snap_")) return options
-  // The newest come first.
-  for await (const { id, name } of crablet.snapshots.all())
-    if (name?.trim() === typed.trim()) return { ...options, snapshotId: id }
+  // The newest come first. One that isn't ready can't start anything.
+  for await (const { id, name, status } of crablet.snapshots.all())
+    if (name?.trim() === typed.trim() && status === "ready")
+      return { ...options, snapshotId: id }
   throw new CliError(
     `No snapshot has the name "${typed}"`,
     "See the ones there are with crablet snapshot list."

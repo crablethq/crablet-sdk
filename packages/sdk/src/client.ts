@@ -1,4 +1,5 @@
-import { Http, type CrabletOptions } from "./http.ts"
+import { SnapshotFailedError } from "./errors.ts"
+import { Http, sleep, type CrabletOptions } from "./http.ts"
 import { Sandbox, SandboxRef } from "./sandbox.ts"
 import type { CreateSandbox } from "./generated/types.gen.ts"
 import type {
@@ -26,8 +27,8 @@ export interface CreateSandboxOptions extends RequestOptions {
    */
   user?: SandboxUser
   /**
-   * How long nobody uses it before it pauses and keeps its files, from 60 to
-   * 3600. Using it again resumes it. Default: 600. Not for the `ci` image.
+   * How long nobody uses it before it pauses, from 60 to 3600. Using it again
+   * resumes it. Default: 600. Not for the `ci` image.
    */
   idleTimeoutSeconds?: number
   /**
@@ -72,6 +73,19 @@ export interface SnapshotPage {
   /** On all pages. */
   total: number
 }
+
+export interface CreateFromImageOptions extends RequestOptions {
+  /** For telling snapshots apart. It doesn't have to be unique. */
+  name?: string
+  /**
+   * How to sign in to the registry of a private image. The password can be an
+   * access token. Crablet uses it once and doesn't store it.
+   */
+  registry?: { username: string; password: string }
+}
+
+/** Between looks at a snapshot that is being made. */
+const POLL_MS = 1000
 
 /** Goes through every page. New entries can move one to the next page. */
 async function* everyPage<T extends { id: string }>(
@@ -147,6 +161,35 @@ export class Snapshots {
   /** Use `crablet.snapshots`. */
   constructor(http: Http) {
     this.#http = http
+  }
+
+  /**
+   * Starts to make one from a Docker image that is based on Debian, Ubuntu or
+   * Alpine: with its files and environment variables. That takes some seconds to
+   * some minutes, so waitUntilReady() comes next. A large sandbox does the work,
+   * which counts and costs like any other.
+   */
+  createFromImage(
+    image: string,
+    options: CreateFromImageOptions = {}
+  ): Promise<SnapshotInfo> {
+    const { signal, name, registry } = options
+    const json = { fromImage: image, name, registry }
+    return this.#http.json("POST", "/snapshots", { signal, json })
+  }
+
+  /** Throws SnapshotFailedError if it can't be made. */
+  async waitUntilReady(
+    id: string,
+    options: RequestOptions = {}
+  ): Promise<SnapshotInfo> {
+    for (;;) {
+      const info = await this.get(id, options)
+      if (info.status === "ready") return info
+      if (info.status === "failed")
+        throw new SnapshotFailedError(id, info.failure ?? "It failed")
+      await sleep(POLL_MS, options.signal)
+    }
   }
 
   get(id: string, options: RequestOptions = {}): Promise<SnapshotInfo> {

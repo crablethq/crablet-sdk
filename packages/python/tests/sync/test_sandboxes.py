@@ -16,7 +16,14 @@ from server import (
     sandbox,
 )
 
-from crablet import Crablet, CrabletError, NetworkRules, Secret, SecretRule
+from crablet import (
+    Crablet,
+    CrabletError,
+    NetworkRules,
+    Secret,
+    SecretRule,
+    SnapshotFailedError,
+)
 
 
 def client(api: Api) -> Crablet:
@@ -95,10 +102,24 @@ def test_pauses_and_resumes(api: Api) -> None:
     with client(api) as crablet:
         ref = crablet.sandbox("sbx_1")
         assert (ref.pause()).status == "paused"
-        assert (ref.resume(idle_timeout_seconds=60)).status == "running"
+        assert (ref.resume(idle_timeout_seconds=60, restart=True)).status == "running"
         with pytest.raises(CrabletError, match="sbx_1 is stopped instead of paused"):
             ref.pause()
-    assert api.requests[2].json == {"idleTimeoutSeconds": 60}
+    assert api.requests[2].json == {"idleTimeoutSeconds": 60, "restart": True}
+
+
+def test_forks(api: Api) -> None:
+    copies = [{**SANDBOX, "id": id, "kept": "memory"} for id in ("sbx_2", "sbx_3")]
+    api.expect(answers("ForkList", {"sandboxes": copies}, 201), sandbox(id="sbx_3"))
+    with client(api) as crablet:
+        made = crablet.sandbox("sbx_1").fork(count=2, name="Try", timeout_seconds=60)
+        assert [(copy.id, copy.info.kept) for copy in made] == [
+            ("sbx_2", "memory"),
+            ("sbx_3", "memory"),
+        ]
+        made[1].get()
+    assert api.seen == ["POST /v1/sandboxes/sbx_1/fork", "GET /v1/sandboxes/sbx_3"]
+    assert api.requests[0].json == {"count": 2, "name": "Try", "timeoutSeconds": 60}
 
 
 def test_snapshots(api: Api) -> None:
@@ -118,6 +139,31 @@ def test_snapshots(api: Api) -> None:
         crablet.snapshots.delete("snap_1")
     assert taken.size_bytes == 1024
     assert api.requests[0].json == {"name": "Ready"}
+
+
+def test_a_snapshot_of_a_docker_image(api: Api) -> None:
+    building = {**SNAPSHOT, "status": "building", "fromImage": "acme/app", "image": "custom"}
+    failed = {**building, "status": "failed", "failure": "Docker could not pull it"}
+    api.expect(
+        answers("Snapshot", building, 202),
+        answers("Snapshot", building),
+        answers("Snapshot", {**building, "status": "ready"}),
+        answers("Snapshot", building, 202),
+        answers("Snapshot", failed),
+    )
+    with client(api) as crablet:
+        made = crablet.snapshots.create_from_image(
+            "acme/app", name="App", username="me", password="s3cret"
+        )
+        assert made.status == "building"
+        ready = crablet.snapshots.wait_until_ready(made.id)
+        assert (ready.status, ready.from_image) == ("ready", "acme/app")
+        crablet.snapshots.create_from_image("acme/app")
+        with pytest.raises(SnapshotFailedError, match="could not pull"):
+            crablet.snapshots.wait_until_ready(made.id)
+    registry = {"username": "me", "password": "s3cret"}
+    assert api.requests[0].json == {"fromImage": "acme/app", "name": "App", "registry": registry}
+    assert api.requests[3].json == {"fromImage": "acme/app"}
 
 
 def test_files(api: Api) -> None:

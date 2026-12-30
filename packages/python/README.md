@@ -22,7 +22,7 @@ with crablet.sandboxes.create() as sandbox:
     print(result.exit_code, result.stdout)  # 0 42
 ```
 
-The sandbox is deleted at the end of the `with` block. Without one, call `sandbox.delete()` in a `finally`. A sandbox that you don't delete pauses after 10 minutes without use and keeps its files for 30 days; using it again, for example with `crablet.sandbox(id).run()`, resumes it. To have it deleted at a set time instead, create it with `timeout_seconds`.
+The sandbox is deleted at the end of the `with` block. Without one, call `sandbox.delete()` in a `finally`. A sandbox that you don't delete pauses after 10 minutes without use and is kept for 30 days; using it again, for example with `crablet.sandbox(id).run()`, resumes it, and what ran in it goes on. To have it deleted at a set time instead, create it with `timeout_seconds`.
 
 A command that fails doesn't raise. Check `exit_code`.
 
@@ -155,14 +155,40 @@ sandbox = crablet.sandboxes.create(
 )
 ```
 
-## Keep the files for later
+## Pause and go on
 
 ```python
-sandbox.pause()  # keeps the files and the ID, and stops everything else
-sandbox.run("ls")  # resumes it first; so does resume()
+sandbox.start("npm run dev")
+sandbox.pause()  # keeps its files, its memory and its ID
+sandbox.run("curl localhost:3000")  # resumes it first: the server still runs
+```
 
+`info.kept` says what a sandbox has from before: `memory`, or `files` if it couldn't keep its memory. Then start its servers again.
+
+## Fork
+
+```python
+for i, copy in enumerate(sandbox.fork(count=3)):  # up to 10
+    copy.start(f"./try-fix.sh {i}")
+```
+
+Every copy goes on from the same moment, with the files and the running programs of the first. The copies count toward your limit of running sandboxes. Forking ends the terminals of the first; its commands go on.
+
+## Snapshots
+
+A snapshot keeps the files, to start new sandboxes from whenever you want:
+
+```python
 snapshot = sandbox.snapshot(name="dependencies installed")
 copy = crablet.sandboxes.create(snapshot_id=snapshot.id)
+```
+
+You can also make one from a [Docker image](https://docs.crablet.dev/guides/snapshots#start-from-a-docker-image):
+
+```python
+made = crablet.snapshots.create_from_image("python:3.13-slim")
+crablet.snapshots.wait_until_ready(made.id)
+sandbox = crablet.sandboxes.create(snapshot_id=made.id)
 ```
 
 ## Terminal
@@ -189,7 +215,7 @@ with sandbox.open_terminal(cols=120, rows=40) as terminal:
 | `CommandLostError`    | The sandbox stopped before the command ended                                                                                   |
 | `CrabletError`        | The class that all of these extend                                                                                             |
 
-The SDK repeats a request that failed on the way or on the server, twice by default (`max_retries`), if that is safe. Creating a sandbox, starting a command and taking a snapshot are never repeated.
+The SDK repeats a request that failed on the way or on the server, twice by default (`max_retries`), if that is safe. Creating or forking a sandbox, starting a command and taking a snapshot are never repeated.
 
 ## Options
 

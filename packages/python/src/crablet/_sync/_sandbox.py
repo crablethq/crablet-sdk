@@ -125,15 +125,51 @@ class SandboxRef:
 
     def snapshot(self, *, name: str | None = None) -> SnapshotInfo:
         """Saves its files. It keeps running. Start others from them with
-        ``crablet.sandboxes.create(snapshot_id=...)``."""
+        ``crablet.sandboxes.create(snapshot_id=...)``. To copy what runs in it
+        too, use ``fork()``."""
         return parse(
             SnapshotInfo,
             self._http.json("POST", f"{self._path}/snapshots", json={"name": name}),
         )
 
+    def fork(
+        self,
+        *,
+        count: int = 1,
+        name: str | None = None,
+        idle_timeout_seconds: int | None = None,
+        timeout_seconds: int | None = None,
+    ) -> list[Sandbox]:
+        """Starts copies of it, all from the same moment, and returns when they
+        are running. What runs in it goes on in each of them, by itself;
+        ``info.kept`` is ``files`` for a copy that has only the files. Its
+        terminals end, but you can connect again. A paused sandbox stays paused.
+        If one copy can't start, none stays.
+
+        :param count: How many copies, from 1 to 10.
+        :param name: The name of every copy. Default: the sandbox's.
+        :param idle_timeout_seconds: How long nobody uses a copy before it pauses,
+            from 60 to 3600. Without this and ``timeout_seconds``, the copies have
+            what the sandbox has.
+        :param timeout_seconds: Deletes each copy this long from now instead, from
+            1 to 3600.
+        """
+        answer = self._http.json(
+            "POST",
+            f"{self._path}/fork",
+            json={
+                "count": count,
+                "name": name,
+                "idleTimeoutSeconds": idle_timeout_seconds,
+                "timeoutSeconds": timeout_seconds,
+            },
+        )
+        return [Sandbox(self._http, parse(SandboxInfo, item)) for item in answer["sandboxes"]]
+
     def pause(self) -> SandboxInfo:
-        """Saves its files and stops it, and returns when it is paused. Its
-        commands end. Using it within 30 days resumes it."""
+        """Saves its files and its memory and stops it, and returns when it is
+        paused. Using it within 30 days resumes it, and what ran in it goes on. If
+        ``kept`` is ``files``, only those were saved, and its commands ended."""
         answer = self._http.json("POST", f"{self._path}/pause", repeatable=True)
         return self._settle(self._updated(answer), "pausing", "paused")
 
@@ -142,19 +178,26 @@ class SandboxRef:
         *,
         idle_timeout_seconds: int | None = None,
         timeout_seconds: int | None = None,
+        restart: bool = False,
     ) -> SandboxInfo:
-        """Starts it again from its files, and returns when it is running. Using
+        """Lets it go on where it paused, and returns when it is running. Using
         it does this too, so call it to have it ready, or to change its timeout.
 
         :param idle_timeout_seconds: How long nobody uses it before it pauses, from
             60 to 3600. Without this and ``timeout_seconds``, it keeps what it had.
         :param timeout_seconds: Deletes it this long from now instead, from 1 to
             3600.
+        :param restart: Starts it with its files only, even if its processes could
+            go on.
         """
         answer = self._http.json(
             "POST",
             f"{self._path}/resume",
-            json={"idleTimeoutSeconds": idle_timeout_seconds, "timeoutSeconds": timeout_seconds},
+            json={
+                "idleTimeoutSeconds": idle_timeout_seconds,
+                "timeoutSeconds": timeout_seconds,
+                "restart": restart or None,
+            },
             repeatable=True,
         )
         return self._settle(self._updated(answer), "resuming", "running")

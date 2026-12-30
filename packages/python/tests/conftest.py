@@ -22,3 +22,5 @@ def no_long_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("random.uniform", lambda a, b: 0.01)
     monkeypatch.setattr("crablet._async._sandbox.POLL", 0.01)
     monkeypatch.setattr("crablet._sync._sandbox.POLL", 0.01)
+    monkeypatch.setattr("crablet._async._client.POLL", 0.01)
+    monkeypatch.setattr("crablet._sync._client.POLL", 0.01)

@@ -141,9 +141,9 @@ export type Sandbox = {
      */
     workspaceId: string | null;
     /**
-     * What it started with.
+     * What it started with. `custom` is a snapshot of a Docker image.
      */
-    image: 'base' | 'ci';
+    image: 'base' | 'ci' | 'custom';
     /**
      * How much vCPU, memory and disk it has.
      */
@@ -193,9 +193,20 @@ export type Sandbox = {
      */
     snapshotId: string | null;
     /**
+     * What it has from before it paused, or of the sandbox or snapshot it started from. `memory`: everything, and its processes go on. `files`: only the files, so start its processes again. While it is paused, this is what was saved. `null` if it started from an image and never paused.
+     */
+    kept: 'files' | 'memory' | null;
+    /**
      * Its network rules. `null` means full Internet access and no secrets.
      */
     network: NetworkRules | null;
+};
+
+export type ForkList = {
+    /**
+     * The copies.
+     */
+    sandboxes: Array<Sandbox>;
 };
 
 export type Snapshot = {
@@ -208,19 +219,31 @@ export type Snapshot = {
      */
     name: string | null;
     /**
-     * The sandbox it was taken of.
+     * The sandbox it was taken of, or the one that made it from a Docker image.
      */
     sandboxId: string;
     /**
-     * What it holds. Processes and memory are not saved.
+     * What it holds. Processes and memory are not in it.
      */
     contents: 'files';
     /**
-     * The image of the sandbox it was taken of.
+     * One from a Docker image is `building` first. Sandboxes start only from a `ready` one.
      */
-    image: 'base';
+    status: 'building' | 'ready' | 'failed';
     /**
-     * The smallest size a sandbox from it can have.
+     * Why it is `failed`. It is deleted after a day.
+     */
+    failure: string | null;
+    /**
+     * The Docker image it was made from, if it was.
+     */
+    fromImage: string | null;
+    /**
+     * The image of the sandbox it was taken of, or `custom` for a Docker image.
+     */
+    image: 'base' | 'custom';
+    /**
+     * The smallest size a sandbox from it can have. Known once it is `ready`.
      */
     size: 'small' | 'medium' | 'large';
     /**
@@ -228,7 +251,7 @@ export type Snapshot = {
      */
     user: 'root' | 'ubuntu';
     /**
-     * How much it holds, in bytes.
+     * How much it holds, in bytes. 0 until it is `ready`.
      */
     sizeBytes: number;
     /**
@@ -239,6 +262,27 @@ export type Snapshot = {
      * When it is deleted: 30 days after you took it or last started a sandbox from it.
      */
     expiresAt: string;
+};
+
+export type SnapshotFromImage = {
+    /**
+     * The Docker image, as `docker pull` takes it. Without a registry, it is on Docker Hub.
+     */
+    fromImage: string;
+    /**
+     * For telling snapshots apart. It doesn't have to be unique.
+     */
+    name?: string | null;
+    /**
+     * How to sign in to the registry of a private image. Used once, and not stored.
+     */
+    registry?: {
+        username: string;
+        /**
+         * The password, or an access token.
+         */
+        password: string;
+    } | null;
 };
 
 export type SnapshotList = {
@@ -317,7 +361,7 @@ export type ExecId = string;
 export type Command = {
     execId: ExecId;
     /**
-     * `lost` means that nobody saw it end, for example because the sandbox stopped or was paused first.
+     * `lost` means that nobody saw it end, for example because the sandbox stopped first, or paused without its memory. In a paused sandbox that kept its memory, it is still `running`, and goes on when the sandbox does.
      */
     status: 'running' | 'exited' | 'lost';
     /**
@@ -325,11 +369,11 @@ export type Command = {
      */
     exitCode: number | null;
     /**
-     * The last 64 KiB of its standard output. Empty once the sandbox stopped or was paused.
+     * The last 64 KiB of its standard output. Empty while the sandbox isn't running.
      */
     stdout: string;
     /**
-     * The last 64 KiB of its standard error. Empty once the sandbox stopped or was paused.
+     * The last 64 KiB of its standard error. Empty while the sandbox isn't running.
      */
     stderr: string;
 };
@@ -546,7 +590,7 @@ export type Error = {
         /**
          * What went wrong, for your program.
          */
-        code: 'invalid_request' | 'unauthorized' | 'payment_required' | 'forbidden' | 'not_found' | 'sandbox_not_running' | 'sandbox_not_paused' | 'file_exists' | 'file_too_large' | 'sandbox_limit_reached' | 'snapshot_limit_reached' | 'internal_error' | 'provider_error' | 'no_capacity';
+        code: 'invalid_request' | 'unauthorized' | 'payment_required' | 'forbidden' | 'not_found' | 'sandbox_not_running' | 'sandbox_not_paused' | 'snapshot_not_ready' | 'file_exists' | 'file_too_large' | 'sandbox_limit_reached' | 'snapshot_limit_reached' | 'internal_error' | 'provider_error' | 'no_capacity';
         /**
          * What went wrong, for people. It can change.
          */
@@ -649,6 +693,10 @@ export type CreateSandboxErrors = {
      * There is no such snapshot in this workspace.
      */
     404: Error;
+    /**
+     * The snapshot is still being made from its Docker image, or that failed.
+     */
+    409: Error;
     /**
      * The workspace has as many live sandboxes as it may, or no room to keep another snapshot or paused sandbox.
      */
@@ -860,7 +908,7 @@ export type PauseSandboxResponse = PauseSandboxResponses[keyof PauseSandboxRespo
 
 export type ResumeSandboxData = {
     /**
-     * At most one of the two. Without either, it keeps what it had.
+     * At most one of the two timeouts. Without either, it keeps what it had.
      */
     body?: {
         /**
@@ -871,6 +919,10 @@ export type ResumeSandboxData = {
          * Delete it this long from now, and don't pause it when idle.
          */
         timeoutSeconds?: number;
+        /**
+         * Start it with its files only, like a computer that was turned off, even if its processes could go on.
+         */
+        restart?: boolean;
     };
     path: {
         /**
@@ -935,6 +987,85 @@ export type ResumeSandboxResponses = {
 };
 
 export type ResumeSandboxResponse = ResumeSandboxResponses[keyof ResumeSandboxResponses];
+
+export type ForkSandboxData = {
+    body?: {
+        /**
+         * How many copies to start, 1 by default.
+         */
+        count?: number;
+        /**
+         * The name of every copy. Left out, they have the sandbox's.
+         */
+        name?: string | null;
+        /**
+         * How long nobody uses a copy before it pauses. Without either timeout, the copies have the sandbox's.
+         */
+        idleTimeoutSeconds?: number;
+        /**
+         * Deletes each copy this long from now, instead of pausing it. Not together with `idleTimeoutSeconds`.
+         */
+        timeoutSeconds?: number;
+    };
+    path: {
+        /**
+         * The sandbox's ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/fork';
+};
+
+export type ForkSandboxErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
+     * The sandbox runs a CI job, so only that job can use it.
+     */
+    403: Error;
+    /**
+     * There is no such sandbox, command or file in this workspace.
+     */
+    404: Error;
+    /**
+     * The sandbox is still starting, or has stopped.
+     */
+    409: Error;
+    /**
+     * The workspace has as many live sandboxes as it may, or no room to keep another snapshot or paused sandbox.
+     */
+    429: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
+};
+
+export type ForkSandboxError = ForkSandboxErrors[keyof ForkSandboxErrors];
+
+export type ForkSandboxResponses = {
+    /**
+     * The copies are running.
+     */
+    201: ForkList;
+};
+
+export type ForkSandboxResponse = ForkSandboxResponses[keyof ForkSandboxResponses];
 
 export type CreateSnapshotData = {
     body?: {
@@ -1011,6 +1142,10 @@ export type ListSnapshotsData = {
          * Only the snapshots taken of this sandbox.
          */
         sandboxId?: string;
+        /**
+         * `true`: only the snapshots made from Docker images.
+         */
+        fromImage?: 'true';
     };
     url: '/v1/snapshots';
 };
@@ -1036,6 +1171,51 @@ export type ListSnapshotsResponses = {
 };
 
 export type ListSnapshotsResponse = ListSnapshotsResponses[keyof ListSnapshotsResponses];
+
+export type CreateSnapshotFromImageData = {
+    body: SnapshotFromImage;
+    path?: never;
+    query?: never;
+    url: '/v1/snapshots';
+};
+
+export type CreateSnapshotFromImageErrors = {
+    /**
+     * A field or parameter is missing or wrong.
+     */
+    400: Error;
+    /**
+     * There is no API key, or it isn't valid.
+     */
+    401: Error;
+    /**
+     * The workspace has no credit to run it with.
+     */
+    402: Error;
+    /**
+     * The workspace has as many live sandboxes as it may, or no room to keep another snapshot or paused sandbox.
+     */
+    429: Error;
+    /**
+     * The sandbox couldn't start or didn't answer. Try again.
+     */
+    502: Error;
+    /**
+     * There is no room for the sandbox right now. Try again in a minute.
+     */
+    503: Error;
+};
+
+export type CreateSnapshotFromImageError = CreateSnapshotFromImageErrors[keyof CreateSnapshotFromImageErrors];
+
+export type CreateSnapshotFromImageResponses = {
+    /**
+     * The snapshot is being made.
+     */
+    202: Snapshot;
+};
+
+export type CreateSnapshotFromImageResponse = CreateSnapshotFromImageResponses[keyof CreateSnapshotFromImageResponses];
 
 export type DeleteSnapshotData = {
     body?: never;

@@ -60,6 +60,8 @@ paths:
           $ref: "#/components/responses/PaymentRequired"
         "404":
           $ref: "#/components/responses/SnapshotNotFound"
+        "409":
+          $ref: "#/components/responses/SnapshotNotReady"
         "429":
           $ref: "#/components/responses/AnyLimitReached"
         "502":
@@ -138,7 +140,7 @@ paths:
       tags:
         - Sandboxes
       summary: Change a sandbox
-      description: "Changes what you send and keeps the rest. A new name or timeout, and other `allowedHosts` in place of the ones it has, take effect at once. A new size, and any other change of the network rules, need a paused sandbox: pause it, change it and resume it. Its files stay, and its processes end. If one part can't change, nothing does."
+      description: "Changes what you send and keeps the rest. A new name or timeout, and other `allowedHosts` in place of the ones it has, take effect at once. A new size, and any other change of the network rules, need a paused sandbox: pause it, change it and resume it. Its files stay. Its processes end when it resumes with another size. If one part can't change, nothing does."
       requestBody:
         required: true
         content:
@@ -220,6 +222,7 @@ paths:
                 stopReason: deleted
                 managedBy: null
                 snapshotId: null
+                kept: null
                 network: null
         "202":
           description: The sandbox is still `stopping`. Crablet keeps trying; you don't have to do anything.
@@ -244,6 +247,7 @@ paths:
                 stopReason: deleted
                 managedBy: null
                 snapshotId: null
+                kept: null
                 network: null
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -257,7 +261,7 @@ paths:
       tags:
         - Sandboxes
       summary: Pause a sandbox
-      description: Saves the sandbox's files and stops it. It keeps its ID, its network rules and its secrets for 30 days, and resumes when you use it. Processes and memory are not saved. Pausing a paused sandbox changes nothing.
+      description: "Saves the sandbox and stops it. It keeps its ID, its network rules and its secrets for 30 days, and resumes when you use it. `kept` says what was saved: with `memory`, its processes go on where they were when it resumes, and with `files`, only the files are there. Its connections end either way, also those of commands you wait for. Pausing a paused sandbox changes nothing."
       responses:
         "200":
           description: The sandbox is paused.
@@ -282,6 +286,7 @@ paths:
                 stopReason: null
                 managedBy: null
                 snapshotId: null
+                kept: memory
                 network: null
         "202":
           description: The sandbox is still `pausing`. Get it until its `status` changes.
@@ -306,6 +311,7 @@ paths:
                 stopReason: null
                 managedBy: null
                 snapshotId: null
+                kept: null
                 network: null
         "400":
           $ref: "#/components/responses/InvalidRequest"
@@ -329,14 +335,14 @@ paths:
       tags:
         - Sandboxes
       summary: Resume a sandbox
-      description: Starts a paused sandbox again from its files, with the same ID, network rules and secrets. Using the sandbox does this too, so you need it only to have the sandbox ready, or to change its timeout. If it fails, the sandbox stays paused. Resuming a running sandbox changes nothing.
+      description: Starts a paused sandbox again, with the same ID, network rules and secrets. `kept` says whether its processes went on (`memory`) or have to be started again (`files`). Using the sandbox does this too, so you need it only to have the sandbox ready, or to change its timeout. If it fails, the sandbox stays paused. Resuming a running sandbox changes nothing.
       requestBody:
         required: false
         content:
           application/json:
             schema:
               type: object
-              description: At most one of the two. Without either, it keeps what it had.
+              description: At most one of the two timeouts. Without either, it keeps what it had.
               properties:
                 idleTimeoutSeconds:
                   type: integer
@@ -348,6 +354,9 @@ paths:
                   minimum: 1
                   maximum: 3600
                   description: Delete it this long from now, and don't pause it when idle.
+                restart:
+                  type: boolean
+                  description: Start it with its files only, like a computer that was turned off, even if its processes could go on.
             example:
               idleTimeoutSeconds: 1800
       responses:
@@ -357,6 +366,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Sandbox"
+              example:
+                id: sbx_7f3a9c2e41b85d06a1f4e93b
+                name: Fix the login test
+                workspaceId: org_04be1d7a92c3f5806e1b2d47
+                image: base
+                size: small
+                user: root
+                status: running
+                timeoutSeconds: null
+                idleTimeoutSeconds: 600
+                createdAt: 2026-12-28T09:00:00.000Z
+                expiresAt: null
+                pausedAt: null
+                stoppedAt: null
+                stopReason: null
+                managedBy: null
+                snapshotId: null
+                kept: memory
+                network: null
         "202":
           description: Another request is already resuming it.
           content:
@@ -380,6 +408,7 @@ paths:
                 stopReason: null
                 managedBy: null
                 snapshotId: null
+                kept: null
                 network: null
         "400":
           $ref: "#/components/responses/InvalidRequest"
@@ -407,6 +436,91 @@ paths:
           $ref: "#/components/responses/ProviderError"
         "503":
           $ref: "#/components/responses/NoCapacity"
+  /v1/sandboxes/{id}/fork:
+    parameters:
+      - $ref: "#/components/parameters/SandboxId"
+    post:
+      operationId: forkSandbox
+      tags:
+        - Sandboxes
+      summary: Fork a sandbox
+      description: Starts up to 10 copies of a sandbox, all from the same moment, and answers when they are running. Each has the files, the size, the network rules and the secrets of the first, and goes on by itself. `kept` says whether its processes go on in it too (`memory`) or only the files are there (`files`). The first sandbox keeps running, but its connections end, also those of commands you wait for. A paused one stays paused. If one copy can't start, none stays.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                count:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  description: How many copies to start, 1 by default.
+                name:
+                  type:
+                    - string
+                    - "null"
+                  maxLength: 100
+                  description: The name of every copy. Left out, they have the sandbox's.
+                idleTimeoutSeconds:
+                  type: integer
+                  minimum: 60
+                  maximum: 3600
+                  description: How long nobody uses a copy before it pauses. Without either timeout, the copies have the sandbox's.
+                timeoutSeconds:
+                  type: integer
+                  minimum: 1
+                  maximum: 3600
+                  description: Deletes each copy this long from now, instead of pausing it. Not together with `idleTimeoutSeconds`.
+            example:
+              count: 3
+              name: Try another fix
+      responses:
+        "201":
+          description: The copies are running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ForkList"
+              example:
+                sandboxes:
+                  - id: sbx_c4a81f0e9d27b35e6f1208ab
+                    name: Fix the login test
+                    workspaceId: org_04be1d7a92c3f5806e1b2d47
+                    image: base
+                    size: small
+                    user: root
+                    status: running
+                    timeoutSeconds: null
+                    idleTimeoutSeconds: 600
+                    createdAt: 2026-12-28T09:00:00.000Z
+                    expiresAt: null
+                    pausedAt: null
+                    stoppedAt: null
+                    stopReason: null
+                    managedBy: null
+                    snapshotId: null
+                    kept: memory
+                    network: null
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotRunning"
+        "429":
+          $ref: "#/components/responses/AnyLimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
   /v1/sandboxes/{id}/snapshots:
     parameters:
       - $ref: "#/components/parameters/SandboxId"
@@ -415,7 +529,7 @@ paths:
       tags:
         - Snapshots
       summary: Take a snapshot
-      description: Saves the files of a sandbox, which keeps running. A paused one resumes first. Network rules and secrets are not saved.
+      description: Saves the files of a sandbox, which keeps running. To copy its processes too, fork it. A paused one resumes first. Network rules and secrets are not saved.
       requestBody:
         required: false
         content:
@@ -455,6 +569,51 @@ paths:
         "502":
           $ref: "#/components/responses/ProviderError"
   /v1/snapshots:
+    post:
+      operationId: createSnapshotFromImage
+      tags:
+        - Snapshots
+      summary: Make a snapshot from a Docker image
+      description: Makes a snapshot with the files and the environment variables of a Docker image, and answers right away. Get the snapshot until its `status` is `ready`. A large sandbox does the work, which counts and costs like any other. The image has to be based on Debian, Ubuntu or Alpine, for linux/amd64, with at most 8 GiB of files.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SnapshotFromImage"
+            examples:
+              public:
+                summary: A public image
+                value:
+                  fromImage: python:3.13-slim
+                  name: python
+              private:
+                summary: A private image
+                value:
+                  fromImage: ghcr.io/acme/app:1.4
+                  name: app
+                  registry:
+                    username: acme-bot
+                    password: ghp_...
+      responses:
+        "202":
+          description: The snapshot is being made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Snapshot"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "429":
+          $ref: "#/components/responses/AnyLimitReached"
+        "502":
+          $ref: "#/components/responses/ProviderError"
+        "503":
+          $ref: "#/components/responses/NoCapacity"
     get:
       operationId: listSnapshots
       tags:
@@ -470,6 +629,13 @@ paths:
             type: string
             examples:
               - sbx_7f3a9c2e41b85d06a1f4e93b
+        - name: fromImage
+          in: query
+          description: "`true`: only the snapshots made from Docker images."
+          schema:
+            type: string
+            enum:
+              - "true"
       responses:
         "200":
           description: One page of snapshots.
@@ -1403,6 +1569,16 @@ components:
             error:
               code: not_found
               message: No snapshot with ID snap_5e2d8b1f04c7a96e3d5b7f12
+    SnapshotNotReady:
+      description: The snapshot is still being made from its Docker image, or that failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: snapshot_not_ready
+              message: Snapshot snap_5e2d8b1f04c7a96e3d5b7f12 is still being made
     SnapshotLimitReached:
       description: The workspace has as many snapshots and paused sandboxes as it may.
       content:
@@ -1664,6 +1840,7 @@ components:
         - stopReason
         - managedBy
         - snapshotId
+        - kept
         - network
       properties:
         id:
@@ -1684,7 +1861,8 @@ components:
           enum:
             - base
             - ci
-          description: What it started with.
+            - custom
+          description: What it started with. `custom` is a snapshot of a Docker image.
         size:
           type: string
           enum:
@@ -1766,6 +1944,15 @@ components:
             - string
             - "null"
           description: The snapshot it started from.
+        kept:
+          type:
+            - string
+            - "null"
+          enum:
+            - files
+            - memory
+            - null
+          description: "What it has from before it paused, or of the sandbox or snapshot it started from. `memory`: everything, and its processes go on. `files`: only the files, so start its processes again. While it is paused, this is what was saved. `null` if it started from an image and never paused."
         network:
           anyOf:
             - $ref: "#/components/schemas/NetworkRules"
@@ -1788,7 +1975,18 @@ components:
         stopReason: null
         managedBy: null
         snapshotId: null
+        kept: null
         network: null
+    ForkList:
+      type: object
+      required:
+        - sandboxes
+      properties:
+        sandboxes:
+          type: array
+          description: The copies.
+          items:
+            $ref: "#/components/schemas/Sandbox"
     Snapshot:
       type: object
       required:
@@ -1796,6 +1994,9 @@ components:
         - name
         - sandboxId
         - contents
+        - status
+        - failure
+        - fromImage
         - image
         - size
         - user
@@ -1813,24 +2014,42 @@ components:
           description: The name you gave it.
         sandboxId:
           type: string
-          description: The sandbox it was taken of.
+          description: The sandbox it was taken of, or the one that made it from a Docker image.
         contents:
           type: string
           enum:
             - files
-          description: What it holds. Processes and memory are not saved.
+          description: What it holds. Processes and memory are not in it.
+        status:
+          type: string
+          enum:
+            - building
+            - ready
+            - failed
+          description: One from a Docker image is `building` first. Sandboxes start only from a `ready` one.
+        failure:
+          type:
+            - string
+            - "null"
+          description: Why it is `failed`. It is deleted after a day.
+        fromImage:
+          type:
+            - string
+            - "null"
+          description: The Docker image it was made from, if it was.
         image:
           type: string
           enum:
             - base
-          description: The image of the sandbox it was taken of.
+            - custom
+          description: The image of the sandbox it was taken of, or `custom` for a Docker image.
         size:
           type: string
           enum:
             - small
             - medium
             - large
-          description: The smallest size a sandbox from it can have.
+          description: The smallest size a sandbox from it can have. Known once it is `ready`.
         user:
           type: string
           enum:
@@ -1839,7 +2058,7 @@ components:
           description: The user that a sandbox from it has.
         sizeBytes:
           type: integer
-          description: How much it holds, in bytes.
+          description: How much it holds, in bytes. 0 until it is `ready`.
         createdAt:
           type: string
           format: date-time
@@ -1853,12 +2072,44 @@ components:
         name: Dependencies installed
         sandboxId: sbx_7f3a9c2e41b85d06a1f4e93b
         contents: files
+        status: ready
+        failure: null
+        fromImage: null
         image: base
         size: small
         user: root
         sizeBytes: 524302425
         createdAt: 2026-12-28T09:05:00.000Z
         expiresAt: 2027-01-27T09:05:00.000Z
+    SnapshotFromImage:
+      type: object
+      required:
+        - fromImage
+      properties:
+        fromImage:
+          type: string
+          maxLength: 500
+          description: The Docker image, as `docker pull` takes it. Without a registry, it is on Docker Hub.
+        name:
+          type:
+            - string
+            - "null"
+          maxLength: 100
+          description: For telling snapshots apart. It doesn't have to be unique.
+        registry:
+          type:
+            - object
+            - "null"
+          required:
+            - username
+            - password
+          properties:
+            username:
+              type: string
+            password:
+              type: string
+              description: The password, or an access token.
+          description: How to sign in to the registry of a private image. Used once, and not stored.
     SnapshotList:
       type: object
       required:
@@ -1979,7 +2230,7 @@ components:
             - running
             - exited
             - lost
-          description: "`lost` means that nobody saw it end, for example because the sandbox stopped or was paused first."
+          description: "`lost` means that nobody saw it end, for example because the sandbox stopped first, or paused without its memory. In a paused sandbox that kept its memory, it is still `running`, and goes on when the sandbox does."
         exitCode:
           type:
             - integer
@@ -1987,10 +2238,10 @@ components:
           description: Set when `status` is `exited`.
         stdout:
           type: string
-          description: The last 64 KiB of its standard output. Empty once the sandbox stopped or was paused.
+          description: The last 64 KiB of its standard output. Empty while the sandbox isn't running.
         stderr:
           type: string
-          description: The last 64 KiB of its standard error. Empty once the sandbox stopped or was paused.
+          description: The last 64 KiB of its standard error. Empty while the sandbox isn't running.
       example:
         execId: exec_1b2c3d4e5f60718293a4b5c6
         status: running
@@ -2418,6 +2669,7 @@ components:
                 - not_found
                 - sandbox_not_running
                 - sandbox_not_paused
+                - snapshot_not_ready
                 - file_exists
                 - file_too_large
                 - sandbox_limit_reached

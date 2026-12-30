@@ -19,6 +19,8 @@ export async function* parseEvents(
   const reader = body.getReader()
   const cancel = () => void reader.cancel().catch(() => {})
   signal.addEventListener("abort", cancel)
+  // An abort that came before this doesn't fire the event again.
+  if (signal.aborted) cancel()
   const decoder = new TextDecoder()
   let rest = ""
   let id: string | undefined

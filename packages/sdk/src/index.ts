@@ -1,5 +1,6 @@
 export {
   Crablet,
+  type CreateFromImageOptions,
   type CreateSandboxOptions,
   type PageOptions,
   type SandboxOrder,
@@ -19,6 +20,7 @@ export {
   CommandLostError,
   ConnectionError,
   CrabletError,
+  SnapshotFailedError,
 } from "./errors.ts"
 export {
   type DeleteFileOptions,
@@ -30,6 +32,7 @@ export { type CrabletOptions } from "./http.ts"
 export { type OpenPreviewOptions, type Previews } from "./previews.ts"
 export {
   Sandbox,
+  type ForkOptions,
   type ResumeOptions,
   type RunOptions,
   type SandboxRef,

@@ -12,6 +12,7 @@ from types import NoneType, UnionType
 from typing import Any, Literal, TypeVar, Union
 
 SandboxImage = Literal["base", "ci"]
+SnapshotStatus = Literal["building", "ready", "failed"]
 SandboxSize = Literal["small", "medium", "large"]
 SandboxUser = Literal["root", "ubuntu"]
 SandboxStatus = Literal[
@@ -55,7 +56,8 @@ class SandboxInfo:
     id: str
     name: str | None
     workspace_id: str | None
-    image: SandboxImage
+    #: ``custom`` is a snapshot of a Docker image.
+    image: SandboxImage | Literal["custom"]
     size: SandboxSize
     #: Who runs its commands and owns its files.
     user: SandboxUser
@@ -75,6 +77,10 @@ class SandboxInfo:
     #: ``ci`` for a sandbox that runs a GitHub Actions job.
     managed_by: Literal["ci"] | None
     snapshot_id: str | None
+    #: What it has from before it paused, or of the sandbox or snapshot it started
+    #: from. ``memory``: everything, and its processes go on. ``files``: only the
+    #: files, so start its processes again.
+    kept: Literal["files", "memory"] | None
     #: None means full Internet access and no secrets.
     network: NetworkRules | None
 
@@ -87,7 +93,14 @@ class SnapshotInfo:
     name: str | None
     sandbox_id: str
     contents: Literal["files"]
-    image: Literal["base"]
+    #: One from a Docker image is ``building`` first. Sandboxes start only from a
+    #: ``ready`` one.
+    status: SnapshotStatus
+    #: Why it is ``failed``.
+    failure: str | None
+    #: The Docker image it was made from, if it was.
+    from_image: str | None
+    image: Literal["base", "custom"]
     #: The smallest size a sandbox from it can have.
     size: SandboxSize
     #: Who runs the commands in sandboxes from it.

@@ -47,6 +47,22 @@ export interface ResumeOptions extends RequestOptions {
   idleTimeoutSeconds?: number
   /** Deletes it this long from now instead, from 1 to 3600. */
   timeoutSeconds?: number
+  /** Starts it with its files only, even if its processes could go on. */
+  restart?: boolean
+}
+
+export interface ForkOptions extends RequestOptions {
+  /** How many copies, from 1 to 10. Default: 1. */
+  count?: number
+  /** The name of every copy. Default: the sandbox's. */
+  name?: string
+  /**
+   * How long nobody uses a copy before it pauses, from 60 to 3600. Without this
+   * and `timeoutSeconds`, the copies have what the sandbox has.
+   */
+  idleTimeoutSeconds?: number
+  /** Deletes each copy this long from now instead, from 1 to 3600. */
+  timeoutSeconds?: number
 }
 
 const POLL_MS = 1000
@@ -168,7 +184,8 @@ export class SandboxRef {
 
   /**
    * Saves its files. It keeps running. Start others from them with
-   * `crablet.sandboxes.create({ snapshotId })`.
+   * `crablet.sandboxes.create({ snapshotId })`. To copy what runs in it too, use
+   * `fork()`.
    */
   snapshot(options: SnapshotOptions = {}): Promise<SnapshotInfo> {
     const { name, signal } = options
@@ -179,8 +196,30 @@ export class SandboxRef {
   }
 
   /**
-   * Saves its files and stops it, and resolves when it is paused. Its commands
-   * end. Using it within 30 days resumes it.
+   * Starts copies of it, all from the same moment, and resolves when they are
+   * running. What runs in it goes on in each of them, by itself; `info.kept` is
+   * `files` for a copy that has only the files. Its terminals and SSH connections
+   * end, but you can connect again. A paused sandbox stays paused. If one copy
+   * can't start, none stays.
+   */
+  async fork(options: ForkOptions = {}): Promise<[Sandbox, ...Sandbox[]]> {
+    const { signal, ...json } = options
+    const { sandboxes } = await this.#http.json<{ sandboxes: SandboxInfo[] }>(
+      "POST",
+      `${this.#path}/fork`,
+      { signal, json }
+    )
+    // There is always at least one.
+    return sandboxes.map((info) => new Sandbox(this.#http, info)) as [
+      Sandbox,
+      ...Sandbox[],
+    ]
+  }
+
+  /**
+   * Saves its files and its memory and stops it, and resolves when it is paused.
+   * Using it within 30 days resumes it, and what ran in it goes on. If `kept` is
+   * `files`, only those were saved, and its commands ended.
    */
   async pause(options: RequestOptions = {}): Promise<SandboxInfo> {
     const info = await this.#http.json<SandboxInfo>(
@@ -192,17 +231,17 @@ export class SandboxRef {
   }
 
   /**
-   * Starts it again from its files, and resolves when it is running. Using it
+   * Lets it go on where it paused, and resolves when it is running. Using it
    * does this too, so call it to have it ready, or to change its timeout.
    */
   async resume(options: ResumeOptions = {}): Promise<SandboxInfo> {
-    const { idleTimeoutSeconds, timeoutSeconds, signal } = options
+    const { idleTimeoutSeconds, timeoutSeconds, restart, signal } = options
     const info = await this.#http.json<SandboxInfo>(
       "POST",
       `${this.#path}/resume`,
       {
         signal,
-        json: { idleTimeoutSeconds, timeoutSeconds },
+        json: { idleTimeoutSeconds, timeoutSeconds, restart },
         repeatable: true,
       }
     )
