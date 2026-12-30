@@ -20,9 +20,16 @@ export const print = (line: string) => write(process.stdout, `${line}\n`)
 export const printJson = (value: unknown) =>
   print(JSON.stringify(value, null, 2))
 
+let isWatched = process.stderr.isTTY
+
+/** An app that shows stderr to a person runs this. */
+export function showNotes(): void {
+  isWatched = true
+}
+
 /** For a person who watches. A script or an agent doesn't get it. */
 export function note(line: string): void {
-  if (process.stderr.isTTY) process.stderr.write(`${line}\n`)
+  if (isWatched) process.stderr.write(`${line}\n`)
 }
 
 /** For everyone, because they need to know it. */

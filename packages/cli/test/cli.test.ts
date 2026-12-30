@@ -647,6 +647,21 @@ describe("task", () => {
     expect(head(folder)).toBe("newer")
   })
 
+  test("goes on in a copy of a sandbox", async () => {
+    const repo = await repository()
+    git(here, "clone", repo, api.path("/workspace/project"))
+    const { id } = api.add({ name: "project", user: "ubuntu" })
+    const result = await crablet(["task", "a", "--fork", "project", "--json"])
+    expect(parse(result)).toMatchObject({
+      host: "a.crablet",
+      folder: api.path("/workspace/project"),
+      startedFrom: "origin/main",
+    })
+    expect(api.requests).toContain(`POST /v1/sandboxes/${id}/fork`)
+    expect(api.sandboxes[1]!.input).toMatchObject({ name: "a", user: "ubuntu" })
+    expect(statuses()).toEqual(["running", "running"])
+  })
+
   test("leaves no sandbox behind when it fails", async () => {
     const missing = await crablet([
       ...["task", "a", "--repo", path.join(here, "missing")],
@@ -656,7 +671,7 @@ describe("task", () => {
 
     api.snapshots.push({ id: "snap_1", name: null })
     const empty = await crablet(["task", "a", "--snapshot", "snap_1"])
-    expect(empty.stderr).toContain("The snapshot has no repository")
+    expect(empty.stderr).toContain("It has no repository")
     expect(statuses()).toEqual(["stopped", "stopped"])
   })
 
@@ -666,12 +681,146 @@ describe("task", () => {
       [["a", "--repo", "x/y", "--branch", "a..b"], "can't be a branch"],
       [["a", "--snapshot", "nope"], 'No snapshot has the name "nope"'],
       [["!", "--repo", "x/y"], "needs a letter"],
+      [["a", "--fork", "nope"], 'No live sandbox has the name "nope"'],
+      [["a", "--fork", "b", "--size", "large"], "--fork takes no options"],
+      [["a", "--fork", "b", "--snapshot", "c"], "don't go together"],
     ] as const) {
       const { exitCode, stderr } = await crablet(["task", ...args])
       expect(exitCode).toBe(1)
       expect(stderr).toContain(message)
     }
     expect(api.sandboxes).toHaveLength(0)
+  })
+})
+
+describe("orca", () => {
+  const COMMIT = "ORCA_REPO_REF_HEAD"
+
+  /** What Orca says, for a repository with an older commit than its newest. */
+  async function workspace() {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=me", "-c", "user.email=me@example.com", ...args],
+        { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+      ).trim()
+    const repo = path.join(here, "project")
+    await mkdir(repo)
+    git(repo, "init", "-b", "main")
+    git(repo, "commit", "--allow-empty", "-m", "first")
+    const commit = git(repo, "rev-parse", "HEAD")
+    git(repo, "commit", "--allow-empty", "-m", "second")
+    return {
+      git,
+      repo,
+      env: {
+        CRABLET_API_KEY: undefined,
+        ORCA_VM_INSTANCE_ID: "orca-00000000-0000-0000-0000-0000abcd1234",
+        ORCA_WORKSPACE_NAME: "Fix login",
+        ORCA_REPO_URL: repo,
+        ORCA_REPO_BRANCH: "me/fix-login",
+        ORCA_REPO_REF: "refs/heads/main",
+        [COMMIT]: commit,
+      } as Record<string, string | undefined>,
+    }
+  }
+
+  const name = "Fix login abcd1234"
+  const signIn = () =>
+    crablet(["login", "--api-key"], {
+      stdin: API_KEY,
+      env: { CRABLET_API_KEY: undefined },
+    })
+
+  test("starts, pauses, resumes and deletes a workspace's sandbox", async () => {
+    const { env, git } = await workspace()
+    await signIn()
+    const early = await crablet(["orca", "create"], { env })
+    expect(early.exitCode).toBe(1)
+    expect(early.stderr).toContain("crablet orca setup")
+    expect(api.sandboxes).toHaveLength(0)
+
+    const setup = await crablet(["orca", "setup"], { env })
+    expect(setup).toMatchObject({ exitCode: 0 })
+    const { exitCode, stdout, stderr } = await crablet(["orca", "create"], {
+      env,
+    })
+    expect(stderr).toContain("Starting a sandbox")
+    expect(exitCode).toBe(0)
+    const [sandbox] = api.sandboxes
+    expect(sandbox!.input).toMatchObject({ name, user: "ubuntu" })
+    const recipeResult = JSON.parse(stdout)
+    const projectRoot = api.path("/workspace/project")
+    expect(recipeResult).toEqual({
+      schemaVersion: 2,
+      checkoutMode: "provisioned-root",
+      connection: {
+        type: "ssh",
+        projectRoot,
+        target: {
+          label: name,
+          host: `${sandbox!.id}.crablet`,
+          port: 22,
+          username: "crablet",
+        },
+      },
+      userData: { sandboxId: sandbox!.id },
+    })
+    expect(git(projectRoot, "branch", "--show-current")).toBe("me/fix-login")
+    expect(git(projectRoot, "rev-parse", "HEAD")).toBe(env[COMMIT])
+
+    const stdin = JSON.stringify({
+      instanceId: env.ORCA_VM_INSTANCE_ID,
+      workspaceName: "Fix login",
+      recipeResult,
+    })
+    await crablet(["orca", "suspend"], { env, stdin })
+    expect(statuses()).toEqual(["paused"])
+    const resumed = await crablet(["orca", "resume"], { env, stdin })
+    expect(JSON.parse(resumed.stdout)).toEqual(recipeResult)
+    expect(statuses()).toEqual(["running"])
+    await crablet(["orca", "destroy"], { env, stdin })
+    expect(statuses()).toEqual(["stopped"])
+  })
+
+  test("starts from what setup saved for the repository", async () => {
+    const { env, git, repo } = await workspace()
+    await signIn()
+    const outside = await crablet(["orca", "setup", "--fork", "x"], { env })
+    expect(outside.stderr).toContain("for one repository")
+
+    git(here, "init")
+    api.add({ name: "project" })
+    git(here, "clone", repo, api.path("/workspace/project"))
+    await mkdir(api.path("/home/.orca"))
+    const setup = await crablet(["orca", "setup", "--fork", "project"], { env })
+    expect(setup.stdout).toContain("a copy of the sandbox project")
+    // Without options, it stays.
+    await crablet(["orca", "setup"], { env })
+    expect(await crablet(["orca", "create"], { env })).toMatchObject({
+      exitCode: 0,
+    })
+    expect(api.requests).toContain(
+      `POST /v1/sandboxes/${api.sandboxes[0]!.id}/fork`
+    )
+    // It is another machine, so it needs an Orca server of its own.
+    expect(await readdir(api.path("/home"))).not.toContain(".orca")
+  })
+
+  test("deletes a sandbox that Orca never got to know", async () => {
+    api.add({ name })
+    api.add({ name: "Fix login" })
+    const payload = {
+      instanceId: "orca-00000000-0000-0000-0000-0000abcd1234",
+      workspaceName: "Fix login",
+    }
+    for (const _ of [1, 2]) {
+      const { exitCode } = await crablet(["orca", "destroy"], {
+        stdin: JSON.stringify(payload),
+      })
+      expect(exitCode).toBe(0)
+    }
+    expect(statuses()).toEqual(["stopped", "running"])
   })
 })
 

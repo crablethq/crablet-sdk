@@ -17,11 +17,10 @@ import { CliError } from "../errors.ts"
 import { finder, findSandbox, SANDBOX, toHostPart } from "../find.ts"
 import { print, warn } from "../output.ts"
 import { quote, type Env } from "../parse.ts"
+import { SUFFIX } from "../start-task.ts"
 
-/** What hosts end with, so that SSH knows which ones are sandboxes. */
-export const SUFFIX = ".crablet"
 /** The user that each sandbox has for this. */
-const USER = "crablet"
+export const USER = "crablet"
 
 const sshFolder = (env: Env) => path.join(path.dirname(configFile(env)), "ssh")
 
@@ -155,7 +154,7 @@ export async function isSshSetUp(env: Env): Promise<boolean> {
 }
 
 /** Lets every program that uses SSH's configuration connect to sandboxes. */
-async function setup() {
+export async function setUpSsh() {
   const { env } = process
   const found = await findApiKey(env)
   if (found?.from !== "login")
@@ -204,6 +203,10 @@ async function setup() {
     }
     warn(`Added a line to ${theirs}`)
   }
+}
+
+async function setup() {
+  await setUpSsh()
   await print(
     `Every sandbox is now an SSH host: its name or ID with ${SUFFIX} behind it, such as web${SUFFIX}.
 

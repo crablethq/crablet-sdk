@@ -88,13 +88,24 @@ Then every sandbox is an SSH host, by its name or ID with `.crablet` behind it: 
 
 ```bash
 crablet task fix-login --snapshot project
+crablet task fix-login --fork project
 crablet task fix-login --repo you/project
 crablet task review --snapshot project --branch someone/their-branch
 ```
 
 `task` starts a sandbox, gets your repository and switches to a branch with the task's name: the one the repository has, or a new one from its default branch. Then it prints the host to connect your editor or agent app to, `fix-login.crablet`. If something goes wrong, it deletes the sandbox again.
 
-With `--snapshot`, the repository, its dependencies and your agent are there already. With `--repo`, it clones into a new sandbox, which has the user `ubuntu`, who has `sudo`. [Run coding agents side by side](https://docs.crablet.dev/guides/coding-agents) shows how to prepare one.
+With `--snapshot`, the repository, its dependencies and your agent are there already. With `--fork`, it starts from a copy of a sandbox, and the servers that run in that one run in the copy too. With `--repo`, it clones into a new sandbox, which has the user `ubuntu`, who has `sudo`. [Run coding agents side by side](https://docs.crablet.dev/guides/coding-agents) shows how to prepare one.
+
+## Start sandboxes from Orca
+
+```bash
+crablet orca setup                    # once on this computer
+cd ~/code/project
+crablet orca setup --fork project     # start this repository's workspaces from a copy
+```
+
+With this and the [Crablet plugin](https://github.com/crablethq/orca-plugin), [Orca](https://orca.dev) can run each workspace in a sandbox of its own, and pauses, resumes and deletes it with the workspace. Without `--fork` or `--snapshot`, a workspace is a clone in a new sandbox. [Run coding agents side by side](https://docs.crablet.dev/guides/coding-agents#use-it-from-orca) has the steps in Orca.
 
 ## Look around in the files
 

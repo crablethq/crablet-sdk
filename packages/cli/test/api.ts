@@ -286,7 +286,7 @@ export class FakeApi {
       return json(200, this.#info(sandbox))
     }
     if (part === "fork") {
-      const { count, ...rest } = input()
+      const { count = 1, ...rest } = input()
       const copies = Array.from({ length: count }, () =>
         this.add({ ...sandbox.input, ...rest })
       )
@@ -294,6 +294,10 @@ export class FakeApi {
     }
     if (part === "pause") {
       sandbox.status = "paused"
+      return json(200, this.#info(sandbox))
+    }
+    if (part === "resume") {
+      sandbox.status = "running"
       return json(200, this.#info(sandbox))
     }
     if (part === "exec") return json(202, { execId: this.#start(input()) })
