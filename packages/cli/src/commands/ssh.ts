@@ -81,6 +81,10 @@ export function selfCommand(program: string, module: string): string[] {
       ]
 }
 
+/** This crablet, as it runs now. */
+export const thisCrablet = () =>
+  selfCommand(realpathSync(process.execPath), fileURLToPath(import.meta.url))
+
 /** The words as one line for the shell that SSH starts the proxy with. */
 function proxyCommand(words: string[], env: Env): string {
   // Fixed, because an app can have other ones than the terminal that this is
@@ -98,13 +102,9 @@ function proxyCommand(words: string[], env: Env): string {
 
 /** How SSH gets to a sandbox. */
 async function sshOptions(env: Env): Promise<[name: string, value: string][]> {
-  const self = selfCommand(
-    realpathSync(process.execPath),
-    fileURLToPath(import.meta.url)
-  )
   return [
     ["User", USER],
-    ["ProxyCommand", proxyCommand(self, env)],
+    ["ProxyCommand", proxyCommand(thisCrablet(), env)],
     ["IdentityFile", `"${await ensureKey(env)}"`],
     ["IdentitiesOnly", "yes"],
     // The connection goes through Crablet's API over HTTPS, which already makes

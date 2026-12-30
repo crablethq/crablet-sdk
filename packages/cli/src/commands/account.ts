@@ -3,6 +3,7 @@
 import { ApiError } from "@crablethq/sdk"
 import type { Command } from "commander"
 
+import { askHidden } from "../ask.ts"
 import {
   browserCommand,
   endLogin,
@@ -20,28 +21,6 @@ import {
 } from "../config.ts"
 import { CliError } from "../errors.ts"
 import { details, plain, print, printJson, warn } from "../output.ts"
-
-/** Reads a line from the terminal without showing it. */
-async function askHidden(question: string): Promise<string> {
-  const { stdin, stderr } = process
-  stderr.write(question)
-  stdin.setRawMode(true)
-  let typed = ""
-  try {
-    for await (const chunk of stdin.setEncoding("utf8")) {
-      for (const char of chunk as string) {
-        if (char === "\r" || char === "\n") return typed
-        if (char === "\x03" || char === "\x04") throw new CliError("Canceled")
-        if (char === "\x7f" || char === "\b") typed = typed.slice(0, -1)
-        else typed += char
-      }
-    }
-    return typed
-  } finally {
-    stdin.setRawMode(false)
-    stderr.write("\n")
-  }
-}
 
 async function readAll(): Promise<string> {
   let text = ""
@@ -94,8 +73,7 @@ async function readKey(): Promise<string> {
 
 async function loginWithKey(text: string) {
   const { env } = process
-  // Some terminals wrap what is pasted in codes of their own.
-  const apiKey = text.replace(/\x1b\[20[01]~/g, "").trim()
+  const apiKey = text.trim()
   if (!apiKey) throw new CliError("There was no API key to read")
   if (!/^[!-~]+$/.test(apiKey))
     throw new CliError("That doesn't look like an API key")

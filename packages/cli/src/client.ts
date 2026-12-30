@@ -22,3 +22,32 @@ export async function client(): Promise<Crablet> {
     )
   return clientWith(found.apiKey)
 }
+
+/** New network rules for a paused sandbox, which the SDK can't send yet. */
+export async function setNetwork(
+  sandboxId: string,
+  network: {
+    allowedHosts: string[] | null
+    /** One without a value keeps the one it has. */
+    secrets: { host: string; header: string; value?: string }[]
+  }
+): Promise<void> {
+  const found = await findApiKey(process.env)
+  const response = await fetch(
+    `${apiUrl(process.env)}/v1/sandboxes/${sandboxId}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${found?.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ network }),
+    }
+  )
+  if (response.ok) return
+  const { error } = await response.json().catch(() => ({}))
+  throw new CliError(
+    error?.message ??
+      `Couldn't change the sandbox's network rules (HTTP ${response.status})`
+  )
+}

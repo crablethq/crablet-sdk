@@ -5,22 +5,27 @@
 // variables and on stdin, shows stderr to the person, and reads one JSON object
 // from stdout: https://github.com/stablyai/orca, under "Recipe result contract".
 
-import { execFile } from "node:child_process"
+import { spawn } from "node:child_process"
 import { text } from "node:stream/consumers"
-import { promisify } from "node:util"
 
 import type { Command } from "commander"
 
+import { canAsk } from "../ask.ts"
 import { client } from "../client.ts"
 import { CliError } from "../errors.ts"
 import { finder, liveSandboxes } from "../find.ts"
+import { FORGET_ORCA, keepProgram } from "../orca-program.ts"
 import { note, print, printJson, showNotes, warn } from "../output.ts"
 import type { Env } from "../parse.ts"
+import { git } from "../prepare-source.ts"
+import { toCreateOptions, withSnapshot } from "../sandbox-options.ts"
 import {
-  toCreateOptions,
-  withSnapshot,
-  type SandboxOptions,
-} from "../sandbox-options.ts"
+  nameOf,
+  prepare,
+  readSource,
+  saveSource,
+  type SourceOptions,
+} from "../source.ts"
 import {
   addSourceOptions,
   checkFork,
@@ -28,32 +33,7 @@ import {
   SUFFIX,
   type Task,
 } from "../start-task.ts"
-import { isSshSetUp, setUpSsh, USER } from "./ssh.ts"
-
-/** What packages/orca-plugin is published as. */
-const PLUGIN = "https://github.com/crablethq/orca-plugin"
-
-type SourceOptions = SandboxOptions & { fork?: string }
-
-/** In the repository's own Git configuration, which is never committed. */
-const SETTING = "crablet.orca"
-
-const git = async (...args: string[]) =>
-  (await promisify(execFile)("git", args)).stdout.trim()
-
-/** What `setup` saved for the repository here. */
-async function readSource(): Promise<SourceOptions | null> {
-  const saved = await git("config", "--get", SETTING).catch(() => "")
-  if (!saved) return null
-  try {
-    return JSON.parse(saved)
-  } catch {
-    throw new CliError(
-      `The setting ${SETTING} in this repository is damaged`,
-      "Run crablet orca setup again, with the options you want."
-    )
-  }
-}
+import { isSshSetUp, setUpSsh, thisCrablet, USER } from "./ssh.ts"
 
 async function setup(options: SourceOptions) {
   // --internet is there without being typed.
@@ -75,11 +55,12 @@ async function setup(options: SourceOptions) {
     } else await withSnapshot(crablet, toCreateOptions(options, process.env))
   }
   await setUpSsh()
-  if (isGiven) await git("config", "--local", SETTING, JSON.stringify(options))
+  if (isGiven) await saveSource(options)
+  else if (isRepository && canAsk()) await prepare()
 
   const source = isRepository ? await readSource() : null
   const from = source?.fork
-    ? `a copy of the sandbox ${source.fork}`
+    ? `a copy of the sandbox ${await nameOf(source.fork)}`
     : source?.snapshot
       ? `the snapshot ${source.snapshot}`
       : "a clone in a new sandbox"
@@ -88,9 +69,11 @@ async function setup(options: SourceOptions) {
 
 In Orca, once:
   1. Settings > Experimental: turn on Cloud VM
-  2. Plugins > Add plugin > From a Git URL: ${PLUGIN}
+  2. Plugins: search for Crablet, and install it
 
-Then create a workspace, and choose Crablet under Run on > Per-Workspace Environment.`
+Then create a workspace: open the menu with this computer's name, and choose Crablet under Per-Workspace Environment.
+
+Orca opens the first agent of a workspace in a terminal. To chat with it instead, right-click there and choose Continue in Chat.`
   )
 }
 
@@ -118,17 +101,6 @@ function toName({ instanceId, workspaceName }: Workspace): string {
 /** Without a login in the sandbox, GitHub takes a token only over HTTPS. */
 const toHttps = (url: string) =>
   url.replace(/^(?:ssh:\/\/)?git@github\.com[:/]/, "https://github.com/")
-
-/**
- * Orca runs a server of its own in each sandbox. One that was copied would have
- * the same identity as the first, so Orca has to start a new one. Its program,
- * which takes Orca half a minute to upload, can stay.
- */
-const FORGET_ORCA = `cd "$HOME"
-pkill -KILL -f "$HOME/[.]orca-remote/"
-rm -rf .orca .orca-remote/orcad-active.json
-find .orca-remote -maxdepth 2 -type f \\( -name ".orcad-*" -o -name "orcad.log" \\) -delete 2>/dev/null
-true`
 
 /** For Orca. A workspace is the whole repository, not a worktree of it. */
 const toResult = ({ sandbox, folder }: Task, label: string) => ({
@@ -172,8 +144,30 @@ async function create() {
         await task.sandbox.run(FORGET_ORCA, { signal })
       note(`${task.folder} is on ${branch}. Connecting Orca…`)
       await printJson(toResult(task, name))
+      if (source.fork) keepLater(task.sandbox.id, source.fork)
     }
   )
+}
+
+/**
+ * Goes on after Orca has its answer, and says nothing: if it fails, the next
+ * workspace is only slower, and tries again.
+ */
+function keepLater(id: string, source: string) {
+  const [program, ...args] = thisCrablet()
+  spawn(program!, [...args, "orca", "keep", id, source], {
+    detached: true,
+    stdio: "ignore",
+  })
+    .on("error", () => {})
+    .unref()
+}
+
+async function keep(id: string, source: string) {
+  const crablet = await client()
+  await keepProgram(crablet.sandbox(id), await finder(crablet)(source), {
+    seconds: 600,
+  })
 }
 
 const fromEnv = (env: Env): Workspace => ({
@@ -257,6 +251,10 @@ Examples:
   crablet orca setup --snapshot project --secret github.com=GITHUB_TOKEN`
     )
     .action(setup)
+  orca
+    .command("keep <workspace> <source>", { hidden: true })
+    .description("Keep Orca's program for the next workspace")
+    .action(keep)
   for (const [name, step] of Object.entries({
     create,
     suspend,

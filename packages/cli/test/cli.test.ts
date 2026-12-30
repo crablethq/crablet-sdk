@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
+import { once } from "node:events"
 import {
   chmod,
   mkdir,
@@ -81,6 +82,50 @@ function start(args: string[], options?: Options) {
 }
 
 const crablet = (args: string[], options?: Options) => start(args, options).done
+
+/** Someone at a terminal, who types an answer when they see its question. */
+async function atTerminal(
+  args: string[],
+  answers: [question: string, answer: string][],
+  env: Record<string, string | undefined> = {}
+) {
+  const child = spawn(
+    "python3",
+    [
+      "-c",
+      "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+      ...[PROGRAM!, ...FIRST, ...args],
+    ],
+    {
+      cwd: here,
+      env: {
+        PATH: `${here}/bin:${process.env.PATH}`,
+        HOME: here,
+        XDG_CONFIG_HOME: path.join(here, "config"),
+        CRABLET_API_URL: api.url,
+        // Without a browser.
+        SSH_TTY: "1",
+        ...env,
+      },
+    }
+  )
+  onTestFinished(() => void child.kill())
+  let output = ""
+  let seen = 0
+  const left = [...answers]
+  child.stdout.setEncoding("utf8").on("data", (text: string) => {
+    output += text
+    const [next] = left
+    const at = next ? output.indexOf(next[0], seen) : -1
+    if (at < 0) return
+    seen = at + next![0].length
+    left.shift()
+    // Once the terminal is ready to read it.
+    setTimeout(() => child.stdin.write(next![1]), 100)
+  })
+  const [exitCode] = await once(child, "close")
+  return { exitCode, output, unanswered: left }
+}
 
 /** Waits for a request, so a signal arrives at the right moment. */
 const requested = (request: RegExp) =>
@@ -761,7 +806,7 @@ esac`,
     const { env, opened } = await desktop()
     const { exitCode, stdout, stderr } = await crablet(start, { env })
     expect(stderr).toContain("the new branch Fix-login, from main")
-    expect(stderr).toContain("Opened it in T3 Code")
+    expect(stderr).toContain("choose your project under Fix login")
     expect(exitCode).toBe(0)
     expect(stdout).toBe("https://3773-preview.example\n")
     const link = new URL((await opened()).trim())
@@ -818,6 +863,66 @@ esac`,
     await expect.poll(opened).toBe(`${PAIR}\n`)
     await crablet([...start, "--web"], { env })
     await expect.poll(opened).toBe(`${PAIR}\n${PAIR}\n`)
+  })
+
+  test("starts from what is saved for the repository here", async () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: here, stdio: "ignore" })
+    const env = { SSH_TTY: "/dev/pts/0" }
+    const lost = await crablet(["t3", "a"], { env })
+    expect(lost.stderr).toContain("Say what to work on")
+
+    git("init")
+    const source = api.add({ name: "project for agents" }, "paused")
+    const setting = JSON.stringify({ internet: true, fork: source.id })
+    git("config", "crablet.source", setting)
+    const { exitCode, stderr } = await crablet(["t3", "a"], { env })
+    expect(stderr).toContain("the new branch a, from main")
+    expect(stderr).not.toContain("no agent yet")
+    expect(exitCode).toBe(0)
+    expect(api.requests).toContain(`POST /v1/sandboxes/${source.id}/fork`)
+
+    // What the person says wins.
+    const other = ["t3", "b", "--repo", "you/project"]
+    expect((await crablet(other, { env })).stderr).toContain("no agent yet")
+    const forks = api.requests.filter((line) => line.endsWith("/fork"))
+    expect(forks).toHaveLength(1)
+  })
+
+  test("prepares a sandbox with the person the first time", async () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: here, stdio: "ignore" })
+    git("init", "-b", "main")
+    git(
+      ...["-c", "user.name=me", "-c", "user.email=me@example.com"],
+      ...["commit", "--allow-empty", "-m", "first"]
+    )
+    git("remote", "add", "origin", "git@github.com:you/project.git")
+    // GitHub, here.
+    await writeFile(
+      path.join(here, ".gitconfig"),
+      `[url "${api.path("/workspace/project")}"]\n  insteadOf = https://github.com/you/project\n`
+    )
+    const env = { CRABLET_API_KEY: API_KEY }
+    const first = await atTerminal(
+      ["t3", "a"],
+      [
+        ["Your choice", "1\r"],
+        ["Paste the token", "github_pat_secret\r"],
+        ["Your choice", "1\r"],
+        ["&& claude", "\rexit\r"],
+      ],
+      env
+    )
+    expect(first).toMatchObject({ exitCode: 0, unanswered: [] })
+    expect(first.output).toContain(PAIR)
+    expect(statuses()).toEqual(["paused", "running"])
+
+    // Nothing to ask from then on.
+    const second = await atTerminal(["t3", "b"], [], env)
+    expect(second.exitCode).toBe(0)
+    expect(second.output).not.toContain("Your choice")
+    expect(statuses()).toEqual(["paused", "running", "running"])
   })
 
   test("says why T3 Code didn't start, without its code", async () => {
@@ -942,6 +1047,127 @@ describe("orca", () => {
     )
     // It is another machine, so it needs an Orca server of its own.
     expect(await readdir(api.path("/home"))).not.toContain(".orca")
+  })
+
+  test("prepares a sandbox with the person, once for the repository", async () => {
+    const { env, git, repo } = await workspace()
+    await signIn()
+    await writeFile(
+      path.join(repo, "package.json"),
+      '{\n  "packageManager": "npm@11.0.0+sha512.abc"\n}'
+    )
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "npm")
+    git(here, "init", "-b", "main")
+    git(here, "commit", "--allow-empty", "-m", "first")
+    git(here, "remote", "add", "origin", "git@github.com:you/project.git")
+    git(here, "config", "user.name", "Ada")
+    // GitHub, here and in the sandboxes.
+    const config = `[url "${repo}"]\n  insteadOf = https://github.com/you/project\n`
+    await writeFile(path.join(here, ".gitconfig"), config)
+    await writeFile(api.path("/home/.gitconfig"), config)
+
+    const setup = await atTerminal(
+      ["orca", "setup"],
+      [
+        ["Your choice", "1\r"],
+        ["Paste the token", "github_pat_secret\r"],
+        ["Your choice", "1\r"],
+        ["&& claude", "\rexit\r"],
+      ],
+      { ...env }
+    )
+    expect(setup).toMatchObject({ exitCode: 0, unanswered: [] })
+    expect(setup.output).toContain("target_name=you&contents=write")
+    expect(setup.output).not.toContain("github_pat_secret")
+    const [source] = api.sandboxes
+    expect(source).toMatchObject({
+      status: "paused",
+      input: {
+        user: "ubuntu",
+        network: { secrets: [{ host: "github.com" }] },
+      },
+    })
+    expect(api.typed).toMatch(
+      /^cd .+project' && npm install; sudo npm install -g @anthropic-ai\/claude-code && claude/
+    )
+    expect(await readFile(api.path("/home/.gitconfig"), "utf8")).toContain(
+      "name = Ada"
+    )
+    const saved = git(here, "config", "crablet.source")
+    expect(saved).toContain(source!.id)
+
+    // As it was up to 0.10.
+    git(here, "config", "--unset", "crablet.source")
+    git(here, "config", "crablet.orca", saved)
+
+    const again = await atTerminal(
+      ["orca", "setup"],
+      [
+        ["Your choice", "2\r"],
+        ["Your choice", "1\r"],
+        ["Paste the token", "another\r"],
+      ],
+      { ...env }
+    )
+    expect(again).toMatchObject({ exitCode: 0, unanswered: [] })
+    expect(source).toMatchObject({
+      status: "paused",
+      input: {
+        network: {
+          secrets: [
+            {
+              value: `Basic ${Buffer.from("x-access-token:another").toString("base64")}`,
+            },
+          ],
+        },
+      },
+    })
+  })
+
+  test("keeps Orca's program for the next workspaces", async () => {
+    const source = api.add({ name: "project" }, "paused")
+    const workspace = api.add({ name })
+    api.homes.set(source.id, "/source")
+    await mkdir(api.path("/source/.orca-remote/orcad-0.0.9"), {
+      recursive: true,
+    })
+    const files = {
+      "orcad-active.json": '{\n  "active": "0.1.0+abc",\n  "previous": null\n}',
+      "orcad-0.1.0+abc/.install-complete": "",
+      "orcad-0.1.0+abc/.runtime-node": "123\n",
+      "orcad-0.1.0+abc/.orcad-pid": "77",
+      "orcad-0.1.0+abc/orcad.js": "run()",
+      "runtimes/node-123/bin/node": "node",
+      "runtimes/node-456/bin/node": "another",
+    }
+    for (const [file, content] of Object.entries(files)) {
+      const at = api.path(`/home/.orca-remote/${file}`)
+      await mkdir(path.dirname(at), { recursive: true })
+      await writeFile(at, content)
+    }
+
+    const keep = () => crablet(["orca", "keep", workspace.id, "project"])
+    expect(await keep()).toMatchObject({ exitCode: 0 })
+    const kept = api.path("/source/.orca-remote")
+    expect((await readdir(kept)).sort()).toEqual([
+      "orcad-0.1.0+abc",
+      "runtimes",
+    ])
+    expect((await readdir(`${kept}/orcad-0.1.0+abc`)).sort()).toEqual([
+      ".install-complete",
+      ".runtime-node",
+      "orcad.js",
+    ])
+    expect(await readdir(`${kept}/runtimes`)).toEqual(["node-123"])
+    expect(source.status).toBe("paused")
+
+    // A copy that has it already says so.
+    await mkdir(api.path("/home/.cache/crablet-orca"), { recursive: true })
+    await writeFile(api.path("/home/.cache/crablet-orca/orcad-0.1.0+abc"), "")
+    api.requests.length = 0
+    await keep()
+    expect(api.requests.join()).not.toContain("/pause")
   })
 
   test("deletes a sandbox that Orca never got to know", async () => {

@@ -109,6 +109,10 @@ export class FakeApi {
   readonly previews: { port: number; access: string; host: string }[] = []
   /** What answers an SSH connection. */
   ssh: (socket: WebSocket, publicKey: string | null) => void = () => {}
+  /** Sandboxes whose home isn't `/home`, which the others share. */
+  readonly homes = new Map<string, string>()
+  /** What was typed in terminals. `exit` ends them. */
+  typed = ""
   readonly #execs = new Map<string, Exec>()
 
   async listen() {
@@ -125,6 +129,16 @@ export class FakeApi {
     server.on("upgrade", (request, socket, head) => {
       const url = new URL(request.url!, "http://api")
       this.requests.push(`GET ${url.pathname}`)
+      if (url.pathname.endsWith("/terminal"))
+        return sockets.handleUpgrade(request, socket, head, (webSocket) => {
+          webSocket.send(Buffer.from("$ "))
+          webSocket.on("message", (data: Buffer, isBinary: boolean) => {
+            if (!isBinary) return
+            this.typed += data.toString()
+            webSocket.send(data)
+            if (this.typed.includes("exit\r")) webSocket.close(1000)
+          })
+        })
       const id = /^\/v1\/sandboxes\/(\w+)\/ssh$/.exec(url.pathname)?.[1]
       if (!this.sandboxes.some((sandbox) => sandbox.id === id))
         return socket.end("HTTP/1.1 404 Not Found\r\n\r\n")
@@ -189,7 +203,7 @@ export class FakeApi {
       managedBy: null,
       snapshotId: null,
       kept: this.kept,
-      network: null,
+      network: input.network ?? null,
     }
   }
 
@@ -285,6 +299,10 @@ export class FakeApi {
         sandbox.status = "stopped"
         for (const { child } of this.#execs.values()) kill(child, "SIGKILL")
       }
+      if (request.method === "PATCH") {
+        if (sandbox.status !== "paused") return fail(409, "sandbox_not_paused")
+        Object.assign(sandbox.input, input())
+      }
       return json(200, this.#info(sandbox))
     }
     if (part === "fork") {
@@ -302,7 +320,7 @@ export class FakeApi {
       sandbox.status = "running"
       return json(200, this.#info(sandbox))
     }
-    if (part === "exec") return json(202, { execId: this.#start(input()) })
+    if (part === "exec") return json(202, { execId: this.#start(input(), id) })
     if (part === "previews") {
       const { port, access = "workspace", host = "localhost" } = input()
       this.previews.push({ port, access, host })
@@ -393,7 +411,7 @@ export class FakeApi {
     exec.changed()
   }
 
-  #start(input: CommandInput): string {
+  #start(input: CommandInput, sandboxId: string): string {
     this.commands.push(input)
     // A sandbox's absolute paths are in the folder here.
     const inRoot = (text: string) =>
@@ -403,7 +421,7 @@ export class FakeApi {
       env: {
         ...process.env,
         PATH: GNU_PATH,
-        HOME: this.path("/home"),
+        HOME: this.path(this.homes.get(sandboxId) ?? "/home"),
         ...input.env,
       },
       // A process group, so a signal reaches what it started too.

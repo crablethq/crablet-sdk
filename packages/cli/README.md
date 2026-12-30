@@ -100,24 +100,26 @@ With `--snapshot`, the repository, its dependencies and your agent are there alr
 ## Start sandboxes from Orca
 
 ```bash
-crablet orca setup                    # once on this computer
 cd ~/code/project
-crablet orca setup --fork project     # start this repository's workspaces from a copy
+crablet orca setup     # once for each repository
 ```
 
-With this and the [Crablet plugin](https://github.com/crablethq/orca-plugin), [Orca](https://orca.dev) can run each workspace in a sandbox of its own, and pauses, resumes and deletes it with the workspace. Without `--fork` or `--snapshot`, a workspace is a clone in a new sandbox. [Run coding agents side by side](https://docs.crablet.dev/guides/coding-agents#use-it-from-orca) has the steps in Orca.
+With this and the [Crablet plugin](https://github.com/crablethq/orca-plugin), [Orca](https://orca.dev) can run each workspace in a sandbox of its own, and pauses, resumes and deletes it with the workspace. The first time in a repository, `setup` gets a sandbox ready with you: it has the repository, a token to push with, and your agent, signed in. New workspaces are copies of it, so they are ready in seconds. To start them from another sandbox or from a snapshot, add `--fork` or `--snapshot`. [Run coding agents side by side](https://docs.crablet.dev/guides/coding-agents#use-it-from-orca) has the steps in Orca.
 
 ## Open a task in T3 Code
 
 ```bash
-crablet t3 fix-login --snapshot project   # start it, and open it in T3 Code
-crablet t3 fix-login                      # wake it, and open it again
-crablet t3 fix-login --link               # a link for one more device
+cd ~/code/project
+crablet t3 fix-login          # start it, and open it in T3 Code
+crablet t3 fix-login          # later: wake it, and open it again
+crablet t3 fix-login --link   # a link for one more device
 ```
 
-`t3` does what `task` does and takes the same options. Then it starts [T3 Code](https://t3.codes)'s server in the sandbox and pairs the app on your computer with it, without SSH. If you don't have the app, or with `--web`, it opens in your browser.
+`t3` starts a sandbox for the task like `task` does, then starts [T3 Code](https://t3.codes)'s server in it and pairs the app on your computer with it, without SSH. Your project is then in the app's sidebar, under the task's name. If you don't have the app, or with `--web`, it opens in your browser.
 
-The app connects to a [preview URL](https://docs.crablet.dev/guides/previews) that anyone can reach, but only devices that you paired get in. The link that `--link` prints works once, within 5 minutes. Treat it like a password. The sandbox doesn't pause while T3 Code is connected, so pause it yourself with `crablet pause fix-login`.
+The first time in a repository, it gets a sandbox ready with you, the same one that `crablet orca setup` makes: it has the repository, a token to push with, and your agent, signed in. Each task starts as a copy of it. To start from something else, add `--snapshot`, `--fork` or `--repo`, as with `task`.
+
+The app connects to a [preview URL](https://docs.crablet.dev/guides/previews) that anyone can reach, but only devices that you paired get in. The link that `--link` prints works once, within 5 minutes. Treat it like a password. The sandbox doesn't pause while T3 Code is connected, so pause it yourself with `crablet pause fix-login`. After you delete a sandbox, remove it in T3 Code too, under **Settings → Environments**.
 
 ## Look around in the files
 

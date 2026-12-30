@@ -10,8 +10,9 @@ import { browserCommand, openBrowser } from "../browser-login.ts"
 import { client } from "../client.ts"
 import { CliError } from "../errors.ts"
 import { finder, liveSandboxes, toHostPart } from "../find.ts"
-import { note, print, warn } from "../output.ts"
+import { note, plain, print, warn } from "../output.ts"
 import { quote, WORKSPACE_DIR } from "../parse.ts"
+import { findSource, gitHubRepo } from "../source.ts"
 import { addTaskOptions, startTask, type TaskOptions } from "../start-task.ts"
 
 /** T3 Code's own default. */
@@ -91,6 +92,8 @@ interface Server {
   url: string
   /** Pairs one device, within 5 minutes. As good as a password. */
   pairingUrl: string
+  /** What T3 Code calls the sandbox. */
+  name: string
 }
 
 /** Gets T3 Code running in the sandbox, which resumes if it is paused. */
@@ -111,11 +114,12 @@ async function serve(
     return result.stdout.trim()
   }
   note("Starting T3 Code in it…")
+  // T3 Code takes no longer ones.
+  const label = name.slice(0, 64)
   const state = await run(PREPARE, {
     SANDBOX: sandbox.id,
     NEW: folder ? "1" : "",
-    // T3 Code takes no longer ones.
-    NAME: name.slice(0, 64),
+    NAME: label,
     FOLDER: folder ?? "",
   })
   if (!state.endsWith("running")) await sandbox.start(inLogin(SERVE))
@@ -129,7 +133,11 @@ async function serve(
     credential: string
   }
   const base = url.replace(/\/$/, "")
-  return { url: base, pairingUrl: `${base}/pair#token=${credential}` }
+  return {
+    url: base,
+    pairingUrl: `${base}/pair#token=${credential}`,
+    name: label,
+  }
 }
 
 /** What T3 Code's app opens to pair itself. */
@@ -158,7 +166,7 @@ interface Options extends TaskOptions {
   link?: boolean
 }
 
-async function show({ url, pairingUrl }: Server, { web, link }: Options) {
+async function show({ url, pairingUrl, name }: Server, { web, link }: Options) {
   const opener = link ? null : browserCommand(process.env)
   if (!opener) {
     warn(
@@ -167,7 +175,10 @@ async function show({ url, pairingUrl }: Server, { web, link }: Options) {
     return print(pairingUrl)
   }
   if (!web && (await openApp(opener, toAppLink(pairingUrl))))
-    warn("Opened it in T3 Code.")
+    // Its link can only add the sandbox, not open the project in it.
+    warn(
+      `Opened it in T3 Code. Add the backend there, then choose your project under ${plain(name)} in the sidebar.`
+    )
   else {
     openBrowser(opener, pairingUrl)
     warn("Opened it in your browser.")
@@ -178,7 +189,35 @@ async function show({ url, pairingUrl }: Server, { web, link }: Options) {
 const afterwards = (name: string) => `
 It doesn't pause while T3 Code is connected. To pause it: crablet pause ${name}
 To wake it, or to connect another device: crablet t3 ${name}
-When you are done: crablet delete ${name}`
+When you are done: crablet delete ${name}
+T3 Code's app keeps it in its list until you remove it there, under Settings > Environments.`
+
+const NO_AGENT = (name: string) => `
+It has no agent yet. Install one and sign in to it in: crablet shell ${name}
+For one that is there from the start, leave out --repo, and run crablet t3 in the repository's folder on this computer.`
+
+/**
+ * What the task starts from if the person didn't say: what is saved for the
+ * repository in this folder. Null if they left while they prepared that.
+ */
+async function withSource(options: Options): Promise<Options | null> {
+  if (options.repo || options.snapshot || options.fork) return options
+  const source = await findSource()
+  if (process.exitCode) return null
+  if (!source)
+    throw new CliError(
+      "Say what to work on",
+      "Run this in a terminal, in the folder of a repository from GitHub, and it gets a sandbox ready with you. Or use --repo you/project, --fork or --snapshot."
+    )
+  const repo = await gitHubRepo()
+  return {
+    ...source,
+    ...options,
+    internet: source.internet && options.internet,
+    // Not needed if the sandbox has one, but it can have several.
+    ...(repo && { repo: `https://github.com/${repo}` }),
+  }
+}
 
 /** The live sandbox of that task, if there is one. */
 async function findTask(name: string): Promise<SandboxRef | null> {
@@ -202,13 +241,15 @@ async function t3(name: string, options: Options) {
     warn(afterwards(quote(name)))
     return show(server, options)
   }
+  const task = await withSource(options)
+  if (!task) return
   let server: Server | undefined
-  await startTask(name, options, async (task, signal) => {
-    const { sandbox, folder, branch, startedFrom } = task
+  await startTask(name, task, async (started, signal) => {
+    const { sandbox, folder, branch, startedFrom } = started
     server = await serve(sandbox, name, folder, signal)
     warn(
       `${folder} is on ${startedFrom ? `the new branch ${branch}, from ${startedFrom}` : `the branch ${branch}`}.
-${afterwards(quote(name))}`
+${task.snapshot || task.fork ? "" : NO_AGENT(quote(name))}${afterwards(quote(name))}`
     )
   })
   if (server) await show(server, options)
@@ -220,6 +261,8 @@ export function addT3Command(program: Command) {
     .summary("Start a sandbox for one task, and open it in T3 Code")
     .description(
       `Start a sandbox for one task, with your repository on a branch of its own, and open it in T3 Code on this computer. Without the app, it opens in your browser.
+
+Run it in the folder of your repository. The first time there, it gets a sandbox ready with you that has the repository, a token to push with, and your agent, signed in. Each task starts as a copy of that one. crablet orca setup changes it. To start from something else, use --repo, --fork or --snapshot.
 
 If the task has a sandbox already, this wakes it and opens it again.
 
@@ -236,9 +279,9 @@ It is crablet task with T3 Code's server on top, so that it needs no SSH: the ap
       "after",
       `
 Examples:
+  crablet t3 fix-login
   crablet t3 fix-login --snapshot project
   crablet t3 fix-login --repo you/project
-  crablet t3 fix-login
   crablet t3 fix-login --link`
     )
     .action(t3)

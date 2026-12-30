@@ -131,7 +131,7 @@ async function prepare(
     const timeouts = toTimeouts(options)
     const source = await finder(crablet)(fork)
     return async () => {
-      note(`Copying ${fork}…`)
+      note(`Copying ${fork.startsWith("sbx_") ? "the sandbox" : fork}…`)
       const [copy] = await source.fork({ name, ...timeouts })
       if (copy.info.kept === "files")
         warn("Only the files were copied. Start the servers again.")

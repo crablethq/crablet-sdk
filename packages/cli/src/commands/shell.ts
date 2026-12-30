@@ -32,6 +32,16 @@ async function shell(id: string) {
       `To run a command: crablet exec ${quote(id)} -- <command>`
     )
   const sandbox = await findSandbox(id)
+  await openShell(sandbox)
+}
+
+/** The person's terminal is the sandbox's shell until they leave it. */
+export async function openShell(
+  sandbox: SandboxRef,
+  /** Typed in it for them at the start. */
+  typed = ""
+) {
+  const { stdin, stdout } = process
   let terminal: Terminal | undefined = await sandbox.openTerminal(size())
   warn("Connected. exit ends the shell; Ctrl-] leaves it running.")
 
@@ -48,11 +58,20 @@ async function shell(id: string) {
   }
   stdin.setRawMode(true)
   stdin.on("data", onInput)
+  // A question before may have paused it.
+  stdin.resume()
   stdout.on("resize", onResize)
   let ending: string
   try {
     for (;;) {
-      for await (const chunk of terminal.output) await write(stdout, chunk)
+      for await (const chunk of terminal.output) {
+        await write(stdout, chunk)
+        if (!typed) continue
+        // Before the prompt is there, it would show twice.
+        const text = typed
+        typed = ""
+        setTimeout(() => terminal?.write(text), 300)
+      }
       const { reason } = await terminal.closed
       if (reason === "closed") {
         ending = `Left the shell running. Come back with: crablet shell ${sandbox.id}`

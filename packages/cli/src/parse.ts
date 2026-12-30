@@ -68,15 +68,17 @@ export function parseSecret(entry: string, env: Env): Secret {
   const [, host = "", header, name = ""] = match
   const value = variable(env, name, "--secret")
   if (header) return { host, header, value }
-  // Git signs in with Basic: https://github.com takes a token as the password.
   return host.toLowerCase() === "github.com"
-    ? {
-        host,
-        header: "Authorization",
-        value: `Basic ${Buffer.from(`x-access-token:${value}`).toString("base64")}`,
-      }
+    ? githubSecret(value)
     : { host, header: "Authorization", value: `Bearer ${value}` }
 }
+
+/** Git signs in with Basic: https://github.com takes a token as the password. */
+export const githubSecret = (token: string): Secret => ({
+  host: "github.com",
+  header: "Authorization",
+  value: `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
+})
 
 /** Where commands start, and what paths in a sandbox are relative to. */
 export const WORKSPACE_DIR = "/workspace"
