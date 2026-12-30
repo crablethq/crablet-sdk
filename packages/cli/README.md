@@ -107,6 +107,18 @@ crablet orca setup --fork project     # start this repository's workspaces from 
 
 With this and the [Crablet plugin](https://github.com/crablethq/orca-plugin), [Orca](https://orca.dev) can run each workspace in a sandbox of its own, and pauses, resumes and deletes it with the workspace. Without `--fork` or `--snapshot`, a workspace is a clone in a new sandbox. [Run coding agents side by side](https://docs.crablet.dev/guides/coding-agents#use-it-from-orca) has the steps in Orca.
 
+## Open a task in T3 Code
+
+```bash
+crablet t3 fix-login --snapshot project   # start it, and open it in T3 Code
+crablet t3 fix-login                      # wake it, and open it again
+crablet t3 fix-login --link               # a link for one more device
+```
+
+`t3` does what `task` does and takes the same options. Then it starts [T3 Code](https://t3.codes)'s server in the sandbox and pairs the app on your computer with it, without SSH. If you don't have the app, or with `--web`, it opens in your browser.
+
+The app connects to a [preview URL](https://docs.crablet.dev/guides/previews) that anyone can reach, but only devices that you paired get in. The link that `--link` prints works once, within 5 minutes. Treat it like a password. The sandbox doesn't pause while T3 Code is connected, so pause it yourself with `crablet pause fix-login`.
+
 ## Look around in the files
 
 ```bash

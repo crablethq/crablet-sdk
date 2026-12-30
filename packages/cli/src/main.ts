@@ -12,6 +12,7 @@ import { addSandboxCommands } from "./commands/sandboxes.ts"
 import { addShellCommand } from "./commands/shell.ts"
 import { addSnapshotCommands } from "./commands/snapshots.ts"
 import { addSshCommands } from "./commands/ssh.ts"
+import { addT3Command } from "./commands/t3.ts"
 import { addTaskCommand } from "./commands/task.ts"
 import { addUpdateCommand } from "./commands/update.ts"
 import { CliError } from "./errors.ts"
@@ -67,6 +68,7 @@ In CI, set CRABLET_API_KEY instead of signing in. Docs: https://docs.crablet.dev
 addRunCommands(program)
 addShellCommand(program)
 addTaskCommand(program)
+addT3Command(program)
 addOrcaCommands(program)
 addSshCommands(program)
 addSandboxCommands(program)

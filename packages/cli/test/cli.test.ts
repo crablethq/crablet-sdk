@@ -693,6 +693,136 @@ describe("task", () => {
   })
 })
 
+describe("t3", () => {
+  const script = (lines: string) => `#!/bin/sh\n${lines}\n`
+
+  /** Puts programs in a folder that only has them. */
+  async function programs(folder: string, all: Record<string, string>) {
+    await mkdir(folder, { recursive: true })
+    for (const [name, lines] of Object.entries(all))
+      await writeFile(path.join(folder, name), script(lines), { mode: 0o755 })
+    return folder
+  }
+
+  /** A repository in the sandbox, and a stand-in for T3 Code. */
+  beforeEach(async () => {
+    const folder = api.path("/workspace/project")
+    await mkdir(folder)
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: folder, stdio: "ignore" })
+    git("init", "-b", "main")
+    git(
+      ...["-c", "user.name=me", "-c", "user.email=me@example.com"],
+      ...["commit", "--allow-empty", "-m", "first"]
+    )
+    await programs(api.path("/home/fake"), {
+      curl: 'test -e "$HOME/up"',
+      t3: `echo "$*" >>"$HOME/calls"
+case "$1 $2" in
+  "serve "*)
+    echo "http://localhost/pair#token=FIRST"
+    if [ -e "$HOME/broken" ]; then echo "port is taken"; exit 3; fi
+    touch "$HOME/up"; exec sleep 60 ;;
+  "project add") echo ProjectAlreadyExistsError; exit 1 ;;
+  "auth pairing") echo '{ "credential": "C0DE" }' ;;
+esac`,
+    })
+    await writeFile(
+      api.path("/home/.profile"),
+      'export PATH="$HOME/fake:$PATH"\n'
+    )
+    api.snapshots.push({ id: "snap_1", name: "project" })
+  })
+
+  const calls = async () =>
+    (await readFile(api.path("/home/calls"), "utf8")).trimEnd().split("\n")
+
+  /** Opens links here, or only web pages without the app. */
+  async function desktop({ app = true } = {}) {
+    const opened = path.join(here, "opened")
+    const open = `${app ? "" : 'case "$1" in t3code:*) exit 1 ;; esac\n'}echo "$1" >>'${opened}'`
+    const bin = await programs(path.join(here, "bin"), {
+      open,
+      "xdg-open": open,
+    })
+    return {
+      env: { PATH: `${bin}:${process.env.PATH}`, DISPLAY: ":1" },
+      opened: () => readFile(opened, "utf8").catch(() => ""),
+    }
+  }
+
+  const PAIR = "https://3773-preview.example/pair#token=C0DE"
+  const start = ["t3", "Fix login", "--snapshot", "project"]
+
+  test("opens a new sandbox in the app", async () => {
+    const { env, opened } = await desktop()
+    const { exitCode, stdout, stderr } = await crablet(start, { env })
+    expect(stderr).toContain("the new branch Fix-login, from main")
+    expect(stderr).toContain("Opened it in T3 Code")
+    expect(exitCode).toBe(0)
+    expect(stdout).toBe("https://3773-preview.example\n")
+    const link = new URL((await opened()).trim())
+    expect(link.protocol).toBe("t3code:")
+    expect(link.searchParams.get("pairingUrl")).toBe(PAIR)
+    // The code is as good as a password.
+    expect(stdout + stderr).not.toContain("C0DE")
+    expect(await calls()).toEqual([
+      "environment name Fix login",
+      `serve --host 0.0.0.0 --port 3773 ${api.path("/workspace/project")}`,
+      `project add ${api.path("/workspace/project")}`,
+      "auth pairing create --ttl 5m --json",
+    ])
+    const log = await stat(api.path("/home/.t3/crablet.log"))
+    expect(log.mode & 0o777).toBe(0o600)
+  })
+
+  test("goes on in the sandbox that the task has", async () => {
+    const env = { SSH_TTY: "/dev/pts/0" }
+    await crablet(start, { env })
+    const again = await crablet([...start, "--link"], { env })
+    expect(again.exitCode).toBe(0)
+    expect(again.stderr).toContain("is there already")
+    expect(again.stdout).toBe(`${PAIR}\n`)
+    expect(api.sandboxes).toHaveLength(1)
+    const servers = (await calls()).filter((call) => call.startsWith("serve"))
+    expect(servers).toHaveLength(1)
+  })
+
+  test("gives a copy an identity of its own", async () => {
+    const data = api.path("/home/.t3/userdata")
+    const id = path.join(data, "environment-id")
+    await mkdir(data, { recursive: true })
+    await writeFile(id, "original")
+    api.add({ name: "a" })
+    const env = { SSH_TTY: "/dev/pts/0" }
+    // Not known to be a copy.
+    expect(await crablet(["t3", "a"], { env })).toMatchObject({ exitCode: 0 })
+    expect(await readFile(id, "utf8")).toBe("original")
+
+    await writeFile(api.path("/home/.t3/crablet-sandbox"), "sbx_other\n/x\n")
+    expect(await crablet(["t3", "a"], { env })).toMatchObject({ exitCode: 0 })
+    await expect(stat(id)).rejects.toThrow("ENOENT")
+  })
+
+  test("opens the browser without the app, or when asked", async () => {
+    const { env, opened } = await desktop({ app: false })
+    const { stderr } = await crablet(start, { env })
+    expect(stderr).toContain("in your browser")
+    await expect.poll(opened).toBe(`${PAIR}\n`)
+    await crablet([...start, "--web"], { env })
+    await expect.poll(opened).toBe(`${PAIR}\n${PAIR}\n`)
+  })
+
+  test("says why T3 Code didn't start, without its code", async () => {
+    await writeFile(api.path("/home/broken"), "")
+    const { exitCode, stderr } = await crablet(start)
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain("port is taken")
+    expect(stderr).not.toContain("token=")
+    expect(statuses()).toEqual(["stopped"])
+  })
+})
+
 describe("orca", () => {
   const COMMIT = "ORCA_REPO_REF_HEAD"
 

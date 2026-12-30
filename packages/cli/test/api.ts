@@ -301,6 +301,11 @@ export class FakeApi {
       return json(200, this.#info(sandbox))
     }
     if (part === "exec") return json(202, { execId: this.#start(input()) })
+    if (part === "previews") {
+      const { port, access = "workspace" } = input()
+      const url = `https://${port}-preview.example/`
+      return json(200, { port, access, ownerId: null, url })
+    }
     if (part === "system") return json(200, SYSTEM)
     if (part === "processes") {
       this.killed.push([item!, input().signal])
