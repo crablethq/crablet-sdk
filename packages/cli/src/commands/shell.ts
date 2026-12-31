@@ -12,17 +12,65 @@ import { quote } from "../parse.ts"
 const LEAVE = 0x1d
 /** Failed attempts in a row before giving up. */
 const MAX_ATTEMPTS = 6
+/** How long a terminal may take to say where its cursor is. */
+const ANSWER_MS = 1000
 /**
- * Turns off what a program there may have turned on: arrow and keypad modes,
- * mouse and focus reports, bracketed pasting, a hidden cursor, a scroll region.
+ * Turns off what a program there may have turned on: another screen, arrow and
+ * keypad modes, mouse, focus and color reports, bracketed pasting, a hidden
+ * cursor or one of another shape, Kitty's keys, a scroll region. Saving the
+ * cursor first keeps it in place when there was no other screen.
  */
 const RESET =
-  "\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[0m\x1b7\x1b[r\x1b8"
+  "\x1b7\x1b[?1049l\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?2004l\x1b[?2031l\x1b[?25h\x1b[0 q\x1b[=0u\x1b[0m\x1b7\x1b[r\x1b8"
 
 const size = () => ({
   cols: process.stdout.columns || 80,
   rows: process.stdout.rows || 24,
 })
+
+/**
+ * The line that the cursor is on, from 1, so that the shell goes on from there.
+ * Of a terminal that doesn't say, the first one: that moves nothing.
+ */
+async function cursorRow(): Promise<number> {
+  const { stdin, stdout } = process
+  const { isRaw } = stdin
+  const isRead = stdin.readableFlowing === true
+  let typed = Buffer.alloc(0)
+  let row = 1
+  // Without it, the answer shows, and waits for Enter.
+  stdin.setRawMode(true)
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      stdin.off("data", onData)
+      resolve()
+    }
+    const onData = (data: Buffer) => {
+      typed = Buffer.concat([typed, data])
+      // eslint-disable-next-line no-control-regex
+      const answer = /\x1b\[(\d+);\d+R/.exec(typed.toString("latin1"))
+      if (!answer) return
+      row = Math.min(Number(answer[1]), size().rows)
+      const end = answer.index + answer[0].length
+      typed = Buffer.concat([
+        typed.subarray(0, answer.index),
+        typed.subarray(end),
+      ])
+      done()
+    }
+    const timer = setTimeout(done, ANSWER_MS)
+    stdin.on("data", onData)
+    stdin.resume()
+    stdout.write("\x1b[6n")
+  })
+  stdin.setRawMode(isRaw)
+  if (isRead) return row
+  stdin.pause()
+  // Typed ahead, for the shell.
+  if (typed.length) stdin.unshift(typed)
+  return row
+}
 
 async function shell(id: string) {
   const { stdin, stdout } = process
@@ -42,8 +90,13 @@ export async function openShell(
   typed = ""
 ) {
   const { stdin, stdout } = process
-  let terminal: Terminal | undefined = await sandbox.openTerminal(size())
-  warn("Connected. exit ends the shell; Ctrl-] leaves it running.")
+  // Before the shell, which goes on below it.
+  warn("Connecting. exit ends the shell; Ctrl-] leaves it running.")
+  const row = await cursorRow()
+  let terminal: Terminal | undefined = await sandbox.openTerminal({
+    ...size(),
+    row,
+  })
 
   const left = new AbortController()
   const onInput = (data: Buffer) => {
@@ -89,6 +142,7 @@ export async function openShell(
         break
       }
       terminal = undefined
+      await write(stdout, RESET)
       warn("\r\nThe connection broke. Connecting again…\r")
       terminal = await reconnect(sandbox, left.signal)
       if (!terminal) {
@@ -112,9 +166,10 @@ async function reconnect(
   sandbox: SandboxRef,
   signal: AbortSignal
 ): Promise<Terminal | undefined> {
+  const row = await cursorRow()
   for (let attempt = 1; ; attempt++) {
     try {
-      return await sandbox.openTerminal({ ...size(), signal })
+      return await sandbox.openTerminal({ ...size(), row, signal })
     } catch (error) {
       if (signal.aborted) return
       if (!(error instanceof ConnectionError) || attempt >= MAX_ATTEMPTS)

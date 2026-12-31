@@ -118,6 +118,8 @@ export class FakeApi {
   ssh: (socket: WebSocket, publicKey: string | null) => void = () => {}
   /** Sandboxes whose home isn't `/home`, which the others share. */
   readonly homes = new Map<string, string>()
+  /** The query of every terminal. */
+  readonly terminalQueries: string[] = []
   /** What was typed in terminals. `exit` ends them. */
   typed = ""
   readonly #execs = new Map<string, Exec>()
@@ -136,7 +138,8 @@ export class FakeApi {
     server.on("upgrade", (request, socket, head) => {
       const url = new URL(request.url!, "http://api")
       this.requests.push(`GET ${url.pathname}`)
-      if (url.pathname.endsWith("/terminal"))
+      if (url.pathname.endsWith("/terminal")) {
+        this.terminalQueries.push(url.search)
         return sockets.handleUpgrade(request, socket, head, (webSocket) => {
           webSocket.send(Buffer.from("$ "))
           webSocket.on("message", (data: Buffer, isBinary: boolean) => {
@@ -146,6 +149,7 @@ export class FakeApi {
             if (this.typed.includes("exit\r")) webSocket.close(1000)
           })
         })
+      }
       const id = /^\/v1\/sandboxes\/(\w+)\/ssh$/.exec(url.pathname)?.[1]
       const sandbox = this.sandboxes.find((sandbox) => sandbox.id === id)
       if (!sandbox) return socket.end("HTTP/1.1 404 Not Found\r\n\r\n")

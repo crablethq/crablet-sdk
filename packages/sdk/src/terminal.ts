@@ -7,6 +7,12 @@ export interface TerminalOptions extends RequestOptions {
   cols?: number
   /** Its height in lines, 1 to 1000. Default: 24. */
   rows?: number
+  /**
+   * For a person's own terminal: the line its cursor is on, from 1. The output
+   * then goes on from there, as with `ssh`, and all of it is there to scroll
+   * in. Without it, the output draws a whole screen.
+   */
+  row?: number
 }
 
 export interface TerminalClosed {
@@ -123,10 +129,14 @@ export async function openTerminal(
   sandboxId: string,
   options: TerminalOptions
 ): Promise<Terminal> {
-  const { cols, rows, signal } = options
+  const { cols, rows, row, signal } = options
   signal?.throwIfAborted()
   const path = `/sandboxes/${encodeURIComponent(sandboxId)}`
-  const socket = http.openWebSocket(`${path}/terminal`, { cols, rows })
+  const socket = http.openWebSocket(`${path}/terminal`, {
+    cols,
+    rows,
+    row,
+  })
   // Made now, so no output is missed.
   const terminal = new Terminal(socket)
 

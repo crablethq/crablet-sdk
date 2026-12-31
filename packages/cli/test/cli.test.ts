@@ -496,6 +496,34 @@ test("top shows the machine, and kill takes a PID", async () => {
   expect(api.killed).toEqual([["42", "SIGKILL"]])
 })
 
+describe("shell", () => {
+  test("goes on from the line of the cursor, and asks for it first", async () => {
+    const { id } = api.add()
+    const { exitCode, output, unanswered } = await atTerminal(
+      ["shell", id],
+      [
+        // What someone typed meanwhile is for the shell.
+        ["\x1b[6n", "ls;\x1b[7;1R"],
+        ["$ ", "exit\r"],
+      ],
+      { CRABLET_API_KEY: API_KEY }
+    )
+    expect({ exitCode, unanswered }).toEqual({ exitCode: 0, unanswered: [] })
+    expect(api.terminalQueries).toEqual(["?cols=80&rows=24&row=7"])
+    expect(api.typed).toBe("ls;exit\r")
+    expect(output).toContain("The shell ended. The sandbox still runs.")
+  })
+
+  test("opens in a terminal that doesn't say where its cursor is", async () => {
+    const { id } = api.add()
+    const { exitCode } = await atTerminal(["shell", id], [["$ ", "exit\r"]], {
+      CRABLET_API_KEY: API_KEY,
+    })
+    expect(exitCode).toBe(0)
+    expect(api.terminalQueries).toEqual(["?cols=80&rows=24&row=1"])
+  })
+})
+
 describe("ssh", () => {
   const sshFile = (name: string) =>
     readFile(path.join(here, "config/crablet/ssh", name), "utf8")

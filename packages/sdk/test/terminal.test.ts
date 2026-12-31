@@ -71,6 +71,13 @@ describe("the terminal", () => {
     expect((await reader.read()).done).toBe(true)
   })
 
+  it("goes on from the cursor's line when asked to", async () => {
+    const { seen, sandbox } = await shell(() => {})
+    const terminal = await sandbox.openTerminal({ cols: 90, rows: 30, row: 7 })
+    expect(seen.url).toBe("/v1/sandboxes/sbx_1/terminal?cols=90&rows=30&row=7")
+    terminal.close()
+  })
+
   it.each([
     [1001, "sandbox_stopped"],
     [1008, "disconnected"],
