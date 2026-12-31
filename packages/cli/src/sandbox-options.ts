@@ -64,7 +64,7 @@ export function addSandboxOptions(
     .addOption(
       new Option(
         "--size <size>",
-        "2, 4 or 8 vCPU with 4, 8 or 16 GiB (default: small)"
+        "2, 4 or 8 vCPU with 4, 8 or 16 GiB (default: small). large needs Pro"
       ).choices(["small", "medium", "large"])
     )
     .addOption(

@@ -129,8 +129,9 @@ func piece(name, id, text string) string {
 func out(id, text string) string { return piece("stdout", id, text) }
 
 const (
-	end  = "event: end\ndata: {\"execId\":\"exec_1\",\"status\":\"exited\",\"exitCode\":3}\n\n"
-	lost = "event: end\ndata: {\"execId\":\"exec_1\",\"status\":\"lost\",\"exitCode\":null}\n\n"
+	start = "event: start\ndata: {\"execId\":\"exec_1\"}\n\n"
+	end   = "event: end\ndata: {\"execId\":\"exec_1\",\"status\":\"exited\",\"exitCode\":3}\n\n"
+	lost  = "event: end\ndata: {\"execId\":\"exec_1\",\"status\":\"lost\",\"exitCode\":null}\n\n"
 )
 
 // eventually waits until something is so.

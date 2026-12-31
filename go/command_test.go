@@ -123,6 +123,62 @@ func TestRuns(t *testing.T) {
 	}
 }
 
+func TestRunsInOneRequest(t *testing.T) {
+	client, api := serve(t, nil, events(start, out("2-0", "42\n"), end))
+	var live bytes.Buffer
+	result, err := client.Sandbox("sbx_1").Run(t.Context(), "false", &crablet.RunOptions{Stdout: &live})
+	if want := (crablet.CommandResult{ExitCode: 3, Stdout: "42\n"}); err != nil || result != want || live.String() != "42\n" {
+		t.Errorf("got %+v, %q and %v", result, live.String(), err)
+	}
+	api.expect(t, "POST /v1/sandboxes/sbx_1/exec")
+	if got := api.seen()[0].header.Get("Accept"); got != "text/event-stream" {
+		t.Errorf("accepts %q", got)
+	}
+}
+
+func TestCarriesOnByTheCommandsID(t *testing.T) {
+	client, api := serve(t, nil, then(events(start, out("2-0", "a")), hangs), events(out("4-0", "b"), end))
+	crablet.Quick(client, 50*time.Millisecond)
+	result, err := client.Sandbox("sbx_1").Run(t.Context(), "make", nil)
+	if err != nil || result.Stdout != "ab" {
+		t.Errorf("got %+v and %v", result, err)
+	}
+	api.expect(t, "POST /v1/sandboxes/sbx_1/exec", "GET /v1/sandboxes/sbx_1/execs/exec_1/stream")
+	if got := api.seen()[1].header.Get("Last-Event-ID"); got != "2-0" {
+		t.Errorf("continued after %q", got)
+	}
+}
+
+func TestNeverRunsACommandTwice(t *testing.T) {
+	for _, broken := range []http.HandlerFunc{events(), hangUp, failure(502, "provider_error")} {
+		client, api := serve(t, nil, broken)
+		if _, err := client.Sandbox("sbx_1").Run(t.Context(), "make", nil); err == nil {
+			t.Error("there was no error")
+		}
+		api.expect(t, "POST /v1/sandboxes/sbx_1/exec")
+	}
+}
+
+func TestStopsACommandThatItFollows(t *testing.T) {
+	left := make(chan struct{})
+	client, api := serve(t, nil, then(events(start, out("2-0", "half")), func(w http.ResponseWriter, r *http.Request) {
+		hangs(w, r)
+		close(left)
+	}), answer(200, `{"status": "exited", "exitCode": 143}`))
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	result, err := client.Sandbox("sbx_1").Run(ctx, "sleep 60", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || result.Stdout != "half" {
+		t.Errorf("got %+v and %v", result, err)
+	}
+	api.expect(t, "POST /v1/sandboxes/sbx_1/exec", kill)
+	select {
+	case <-left:
+	case <-time.After(5 * time.Second):
+		t.Error("the connection stayed open")
+	}
+}
+
 func TestSaysWhenACommandWasLost(t *testing.T) {
 	client, _ := serve(t, nil, started, events(out("2-0", "half"), lost))
 	result, err := client.Sandbox("sbx_1").Run(t.Context(), "sleep 60", nil)

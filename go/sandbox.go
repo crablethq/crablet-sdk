@@ -2,12 +2,14 @@ package crablet
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -106,7 +108,7 @@ func (s *Sandbox) Run(ctx context.Context, command string, opts *RunOptions) (Co
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { time.AfterFunc(s.api.stopTimeout, cancel) })
 	defer stop()
-	started, err := s.Start(starting, command, &StartOptions{Cwd: o.Cwd, Env: o.Env})
+	started, conn, err := s.startAndFollow(starting, execInput{command, o.Cwd, o.Env, true})
 	if err != nil {
 		if ended := contextError(ctx); ended != nil {
 			return unknown, ended
@@ -114,7 +116,11 @@ func (s *Sandbox) Run(ctx context.Context, command string, opts *RunOptions) (Co
 		return unknown, err
 	}
 
-	result, err := started.wait(ctx, o.Stdout, o.Stderr)
+	stop()
+	if conn != nil {
+		defer conn.close()
+	}
+	result, err := started.wait(ctx, conn, o.Stdout, o.Stderr)
 	if err != nil {
 		if _, ok := errors.AsType[*writerError](err); ok || ctx.Err() != nil {
 			started.abandon(ctx)
@@ -135,17 +141,51 @@ type StartOptions struct {
 // Start starts a command that keeps running, and doesn't wait for it.
 func (s *Sandbox) Start(ctx context.Context, command string, opts *StartOptions) (*Command, error) {
 	o := value(opts)
-	input := struct {
-		Command string            `json:"command"`
-		Cwd     string            `json:"cwd,omitempty"`
-		Env     map[string]string `json:"env,omitempty"`
-		Detach  bool              `json:"detach"`
-	}{command, o.Cwd, o.Env, true}
+	input := execInput{command, o.Cwd, o.Env, true}
 	answer, err := post[execAnswer](ctx, s.api, s.path+"/exec", request{json: input})
 	if err != nil {
 		return nil, err
 	}
 	return s.Command(answer.ExecID), nil
+}
+
+// startAndFollow starts a command whose output then comes on the same connection.
+// That is nil if the API can't do this yet.
+func (s *Sandbox) startAndFollow(ctx context.Context, input execInput) (*Command, *eventConn, error) {
+	conn, err := s.api.openEvents(ctx, http.MethodPost, s.path+"/exec", request{json: input})
+	if err != nil {
+		return nil, nil, err
+	}
+	var data []byte
+	follows := strings.HasPrefix(conn.response.Header.Get("Content-Type"), "text/event-stream")
+	if follows {
+		var first serverSentEvent
+		first, err = conn.events.next()
+		data = []byte(first.data)
+	} else {
+		data, err = io.ReadAll(conn.response.Body)
+	}
+	var answer execAnswer
+	if err == nil {
+		err = json.Unmarshal(data, &answer)
+	}
+	if err != nil {
+		conn.close()
+		return nil, nil, &ConnectionError{"the API's answer was cut off", err}
+	}
+	started := s.Command(answer.ExecID)
+	if !follows {
+		conn.close()
+		return started, nil, nil
+	}
+	return started, conn, nil
+}
+
+type execInput struct {
+	Command string            `json:"command"`
+	Cwd     string            `json:"cwd,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Detach  bool              `json:"detach"`
 }
 
 type execAnswer struct {

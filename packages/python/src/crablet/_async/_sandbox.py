@@ -15,7 +15,7 @@ from .._types import (
     System,
     parse,
 )
-from ._command import AsyncCommand
+from ._command import AsyncCommand, AsyncConnection
 from ._files import AsyncFiles
 from ._http import AsyncHttp
 from ._previews import AsyncPreviews
@@ -60,7 +60,7 @@ class AsyncSandboxRef:
         After ``timeout`` seconds the command is stopped, and this raises
         ``CommandTimeoutError``.
         """
-        started = await finish(self.start(command, cwd=cwd, env=env), AsyncCommand._abandon)
+        started = await finish(self._start(command, cwd, env), AsyncCommand._discard)
         result: CommandResult | CommandLostError
         try:
             async with After(timeout, started._abandon) as timer:
@@ -98,6 +98,28 @@ class AsyncSandboxRef:
             json={"command": command, "cwd": cwd, "env": env, "detach": True},
         )
         return self.command(answer["execId"])
+
+    async def _start(
+        self, command: str, cwd: str | None, env: Mapping[str, str] | None
+    ) -> AsyncCommand:
+        """Starts a command whose output then comes on the same connection."""
+        connection = AsyncConnection(
+            self._http,
+            "POST",
+            f"{self._path}/exec",
+            headers={"Accept": "text/event-stream"},
+            json={"command": command, "cwd": cwd, "env": env, "detach": True},
+        )
+        await connection.open()
+        try:
+            id = await connection.started()
+        except BaseException:
+            await connection.close()
+            raise
+        if connection.has_events:
+            return AsyncCommand(self._http, self.id, id, connection)
+        await connection.close()
+        return self.command(id)
 
     def command(self, id: str) -> AsyncCommand:
         """A command that was started before, by its ID."""

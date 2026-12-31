@@ -1,5 +1,5 @@
-import { Command, abandon, type WaitOptions } from "./command.ts"
-import { CrabletError } from "./errors.ts"
+import { abandon, Command, Connection, type WaitOptions } from "./command.ts"
+import { ConnectionError, CrabletError } from "./errors.ts"
 import { Files } from "./files.ts"
 import { sleep, type Http } from "./http.ts"
 import { Previews } from "./previews.ts"
@@ -19,14 +19,23 @@ import type {
   System,
 } from "./types.ts"
 
-export interface StartOptions extends RequestOptions {
+interface CommandOptions extends RequestOptions {
   /** An absolute path that exists. Default: `/workspace`. */
   cwd?: string
   /** Environment variables for this command. */
   env?: Record<string, string>
 }
 
-export interface RunOptions extends StartOptions, WaitOptions {
+export interface StartOptions extends CommandOptions {
+  /**
+   * Gets the output in the same request, which is faster if you read it right
+   * away with the command's `stream()` or `wait()`. Leave it out if you don't:
+   * the connection stays open until then, or for 45 seconds.
+   */
+  follow?: boolean
+}
+
+export interface RunOptions extends CommandOptions, WaitOptions {
   /**
    * Stops the command too, for example `AbortSignal.timeout(60_000)` for one
    * that may take a minute.
@@ -102,7 +111,8 @@ export class SandboxRef {
     const { signal, cwd, env, onStdout, onStderr } = options
     signal?.throwIfAborted()
     // Not aborted itself: a command that did start has to be stopped.
-    const starting = this.start(command, { cwd, env })
+    const connection = new Connection()
+    const starting = this.#startOn(connection, command, { cwd, env })
     let abort: (() => void) | undefined
     const aborted = new Promise<never>((_, reject) => {
       abort = () => reject(signal!.reason)
@@ -112,7 +122,14 @@ export class SandboxRef {
     try {
       started = await Promise.race([starting, aborted])
     } catch (error) {
-      if (signal?.aborted) void starting.then(abandon, () => {})
+      if (signal?.aborted)
+        void starting.then(
+          (command) => {
+            connection.close()
+            return abandon(command)
+          },
+          () => {}
+        )
       throw error
     } finally {
       signal?.removeEventListener("abort", abort!)
@@ -128,12 +145,58 @@ export class SandboxRef {
   /** Starts a command that keeps running, and doesn't wait for it. */
   async start(command: string, options: StartOptions = {}): Promise<Command> {
     const { cwd, env, signal } = options
+    if (options.follow) {
+      const connection = new Connection()
+      signal?.throwIfAborted()
+      signal?.addEventListener("abort", connection.close)
+      try {
+        return await this.#startOn(connection, command, { cwd, env })
+      } catch (error) {
+        signal?.throwIfAborted()
+        throw error
+      } finally {
+        signal?.removeEventListener("abort", connection.close)
+      }
+    }
     const { execId } = await this.#http.json<{ execId: string }>(
       "POST",
       `${this.#path}/exec`,
       { signal, json: { command, cwd, env, detach: true } }
     )
     return this.command(execId)
+  }
+
+  /** Starts a command whose output then comes on the same connection. */
+  async #startOn(
+    connection: Connection,
+    command: string,
+    { cwd, env }: CommandOptions
+  ): Promise<Command> {
+    try {
+      const response = await connection.open(
+        this.#http,
+        "POST",
+        `${this.#path}/exec`,
+        { json: { command, cwd, env, detach: true } }
+      )
+      const type = response.headers.get("Content-Type")
+      if (!type?.startsWith("text/event-stream")) {
+        // An API that can't do this yet. The output takes another request.
+        const { execId } = (await response.json()) as { execId: string }
+        connection.close()
+        return this.command(execId)
+      }
+      const { value: first } = await connection.events.next()
+      if (first?.event !== "start") throw new Error("There is no command ID")
+      const { execId } = JSON.parse(first.data) as { execId: string }
+      return new Command(this.#http, this.id, execId, connection)
+    } catch (error) {
+      connection.close()
+      if (error instanceof CrabletError) throw error
+      throw new ConnectionError("The API's answer was cut off", {
+        cause: error,
+      })
+    }
   }
 
   /** A command that was started before, by its ID. */

@@ -22,6 +22,7 @@ REPLACEMENTS = [
     (r"\basync (def|with|for)\b", r"\1"),
     (r"\bawait ", ""),
     (r"\b_io_async\b", "_io_sync"),
+    (r"\bcrablet\._async\b", "crablet._sync"),
     (r"\bwebsockets\.asyncio\.client\b", "websockets.sync.client"),
     (r"\basynccontextmanager\b", "contextmanager"),
     (r"\bAsync(?=[A-Z])", ""),

@@ -62,11 +62,17 @@ type StreamOptions struct {
 // breaks is continued where it was. An error ends the loop. Leaving the loop, or
 // ending ctx, doesn't stop the command.
 func (c *Command) Stream(ctx context.Context, opts *StreamOptions) iter.Seq2[CommandEvent, error] {
+	return c.stream(ctx, nil, value(opts).After)
+}
+
+// stream reads from conn first, which can be nil.
+func (c *Command) stream(ctx context.Context, conn *eventConn, after string) iter.Seq2[CommandEvent, error] {
 	return func(yield func(CommandEvent, error) bool) {
-		after := value(opts).After
-		failures := 0
+		after, failures := after, 0
 		for {
-			done, err := c.follow(ctx, after, func(event CommandEvent) bool {
+			opened := conn
+			conn = nil
+			done, err := c.follow(ctx, opened, after, func(event CommandEvent) bool {
 				if event.Type != EventEnd {
 					after = event.ID
 					failures = 0
@@ -101,39 +107,71 @@ func (e *brokenStreamError) Error() string { return "the stream broke" }
 
 var errSilence = errors.New("nothing arrived for too long")
 
-// follow gives the events of one connection. It is done after the last event, or
-// when yield says so. Otherwise there is an error.
-func (c *Command) follow(ctx context.Context, after string, yield func(CommandEvent) bool) (done bool, err error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	silence := time.AfterFunc(c.api.silence, cancel)
-	defer silence.Stop()
+// eventConn is a request that is answered with a command's events.
+type eventConn struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	silence  *time.Timer
+	response *http.Response
+	events   *eventReader
+}
 
-	header := http.Header{"Accept": {"text/event-stream"}, "Accept-Encoding": {"identity"}}
-	if after != "" {
-		header.Set("Last-Event-ID", after)
+func (a *api) openEvents(ctx context.Context, method, path string, r request) (*eventConn, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	silence := time.AfterFunc(a.silence, cancel)
+	if method == http.MethodPost {
+		// A sandbox that resumes first can take longer to answer.
+		silence.Stop()
 	}
-	broken := func(err error) error {
-		if ctx.Err() != nil {
-			err = errSilence
-		}
-		return &brokenStreamError{err}
+	if r.header == nil {
+		r.header = http.Header{}
 	}
-	response, err := c.api.do(ctx, http.MethodGet, c.path+"/stream", request{header: header})
+	r.header.Set("Accept", "text/event-stream")
+	r.header.Set("Accept-Encoding", "identity")
+	response, err := a.do(ctx, method, path, r)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, broken(err)
+			err = &brokenStreamError{errSilence}
 		}
-		// It was already repeated if that could help.
-		return false, err
+		silence.Stop()
+		cancel()
+		return nil, err
 	}
-	defer response.Body.Close()
+	events := newEventReader(&watchedReader{response.Body, silence, a.silence})
+	return &eventConn{ctx, cancel, silence, response, events}, nil
+}
 
-	events := newEventReader(&watchedReader{response.Body, silence, c.api.silence})
-	for {
-		event, err := events.next()
+func (c *eventConn) close() {
+	c.silence.Stop()
+	c.cancel()
+	_ = c.response.Body.Close()
+}
+
+// follow gives the events of one connection, which it opens if there is none. It
+// is done after the last event, or when yield says so. Otherwise there is an error.
+func (c *Command) follow(ctx context.Context, conn *eventConn, after string, yield func(CommandEvent) bool) (done bool, err error) {
+	if conn == nil {
+		header := http.Header{}
+		if after != "" {
+			header.Set("Last-Event-ID", after)
+		}
+		conn, err = c.api.openEvents(ctx, http.MethodGet, c.path+"/stream", request{header: header})
 		if err != nil {
-			return false, broken(err)
+			// It was already repeated if that could help.
+			return false, err
+		}
+	}
+	defer conn.close()
+	// One that Run opened doesn't end with ctx by itself.
+	defer context.AfterFunc(ctx, conn.cancel)()
+
+	for {
+		event, err := conn.events.next()
+		if err != nil {
+			if conn.ctx.Err() != nil {
+				err = errSilence
+			}
+			return false, &brokenStreamError{err}
 		}
 		var data struct {
 			Text     string        `json:"text"`
@@ -231,7 +269,7 @@ type WaitOptions struct {
 // output so far, and -1 as its ExitCode.
 func (c *Command) Wait(ctx context.Context, opts *WaitOptions) (CommandResult, error) {
 	o := value(opts)
-	return c.wait(ctx, o.Stdout, o.Stderr)
+	return c.wait(ctx, nil, o.Stdout, o.Stderr)
 }
 
 // writerError is an error of a writer that you gave for the output.
@@ -239,12 +277,13 @@ type writerError struct{ error }
 
 func (e *writerError) Unwrap() error { return e.error }
 
-func (c *Command) wait(ctx context.Context, stdout, stderr io.Writer) (CommandResult, error) {
+// wait reads the output from conn first, which can be nil.
+func (c *Command) wait(ctx context.Context, conn *eventConn, stdout, stderr io.Writer) (CommandResult, error) {
 	var allOut, allErr strings.Builder
 	result := func(exitCode int) CommandResult {
 		return CommandResult{exitCode, allOut.String(), allErr.String()}
 	}
-	for event, err := range c.Stream(ctx, nil) {
+	for event, err := range c.stream(ctx, conn, "") {
 		if err != nil {
 			return result(-1), err
 		}

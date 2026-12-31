@@ -99,6 +99,90 @@ describe("following a command", () => {
   })
 })
 
+describe("running a command", () => {
+  const START = `event: start\ndata: {"execId":"exec_1"}\n\n`
+
+  it("gets the output in the same request", async () => {
+    const { crablet, requests } = await serve([
+      events(START + out("2-0", "a\n") + out("2-2", "!\n", "stderr") + END),
+    ])
+    const seen: string[] = []
+    const result = await crablet.sandbox("sbx_1").run("ls", {
+      onStdout: (text) => seen.push(text),
+    })
+    expect(result).toEqual({ exitCode: 0, stdout: "a\n", stderr: "!\n" })
+    expect(seen).toEqual(["a\n"])
+    expect(requests).toHaveLength(1)
+    expect(requests[0]!.headers.accept).toBe("text/event-stream")
+  })
+
+  it("carries on by the command's ID if that breaks", async () => {
+    const { crablet, requests } = await serve([
+      events(START + out("2-0", "a\n"), { hangUp: true }),
+      events(out("4-0", "b\n") + END),
+    ])
+    const result = await crablet.sandbox("sbx_1").run("npm test")
+    expect(result.stdout).toBe("a\nb\n")
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      "POST /v1/sandboxes/sbx_1/exec",
+      "GET /v1/sandboxes/sbx_1/execs/exec_1/stream",
+    ])
+    expect(requests[1]!.headers["last-event-id"]).toBe("2-0")
+  })
+
+  it("asks for the output if the API only gives an ID", async () => {
+    const { crablet, requests } = await serve([
+      json(202, { execId: "exec_1" }),
+      events(out("2-0", "a\n") + END),
+    ])
+    expect((await crablet.sandbox("sbx_1").run("ls")).stdout).toBe("a\n")
+    expect(requests).toHaveLength(2)
+  })
+
+  it("never runs it twice", async () => {
+    for (const handler of [events(""), failure(502, "provider_error")]) {
+      const { crablet, requests } = await serve([handler])
+      await expect(crablet.sandbox("sbx_1").run("ls")).rejects.toThrow()
+      expect(requests).toHaveLength(1)
+    }
+  })
+
+  it("stops it, and hangs up, when run() is aborted", async () => {
+    let closed: Promise<unknown> | undefined
+    const { crablet, requests } = await serve([
+      (_, response) => {
+        closed = new Promise((resolve) => response.on("close", resolve))
+        response.writeHead(200, { "Content-Type": "text/event-stream" })
+        response.write(START + out("2-0", "a\n"))
+      },
+      json(200, { status: "exited" }),
+    ])
+    const stop = new AbortController()
+    await expect(
+      crablet.sandbox("sbx_1").run("sleep 60", {
+        signal: stop.signal,
+        onStdout: () => stop.abort(new Error("enough")),
+      })
+    ).rejects.toThrow("enough")
+    await closed
+    expect(requests[1]!.url).toBe("/v1/sandboxes/sbx_1/execs/exec_1/kill")
+  })
+
+  it("starts one to follow, whose second stream asks again", async () => {
+    const { crablet, requests } = await serve([
+      events(START + out("2-0", "a\n") + END),
+      events(out("2-0", "a\n") + END),
+    ])
+    const sandbox = crablet.sandbox("sbx_1")
+    const command = await sandbox.start("ls", { follow: true })
+    expect(command.id).toBe("exec_1")
+    expect((await command.wait()).stdout).toBe("a\n")
+    expect(requests).toHaveLength(1)
+    expect((await command.wait()).stdout).toBe("a\n")
+    expect(requests).toHaveLength(2)
+  })
+})
+
 describe("parseEvents", () => {
   const parse = async (...chunks: Uint8Array[]) => {
     const body = new ReadableStream<Uint8Array>({

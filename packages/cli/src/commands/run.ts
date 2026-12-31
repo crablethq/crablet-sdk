@@ -61,7 +61,7 @@ function addCommandOptions(command: Command): Command {
 async function start(
   sandbox: SandboxRef,
   command: string,
-  options: CommandOptions,
+  options: CommandOptions & { detach?: boolean },
   signal?: AbortSignal
 ): Promise<SandboxCommand> {
   if (options.stdin) {
@@ -74,6 +74,7 @@ async function start(
   }
   return sandbox.start(command, {
     signal,
+    follow: !options.detach,
     cwd: options.cwd,
     env: options.env && parseEnv(options.env, process.env),
   })

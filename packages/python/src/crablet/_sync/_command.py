@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 
 from .._errors import CommandLostError, ConnectionError, CrabletError
-from .._events import EventParser
+from .._events import EventParser, ServerSentEvent
 from .._io_sync import sleep
 from .._types import (
     CommandEnd,
@@ -21,15 +22,64 @@ from .._types import (
 from ._http import SILENCE, Http
 
 
+class Connection:
+    """An answer that sends a command's events."""
+
+    def __init__(self, http: Http, method: str, path: str, **options: Any) -> None:
+        self._request = http.stream(method, path, **options)
+        self._parser = EventParser()
+        self._ready: list[ServerSentEvent] = []
+
+    def open(self) -> None:
+        self._response = self._request.__enter__()
+        # Not before the answer: a sandbox that resumes first can take longer.
+        self._response.request.extensions["timeout"]["read"] = SILENCE
+        self._chunks = self._response.iter_bytes()
+        type = self._response.headers.get("Content-Type", "")
+        #: False: an API that can only answer with the ID of what it started.
+        self.has_events = type.startswith("text/event-stream")
+
+    def close(self) -> None:
+        self._request.__exit__(None, None, None)
+
+    def events(self) -> Iterator[list[ServerSentEvent]]:
+        """The events of each piece that arrives, which can be none."""
+        if self._ready:
+            yield self._ready
+        for chunk in self._chunks:
+            yield list(self._parser.feed(chunk))
+
+    def started(self) -> str:
+        """The ID of the command that the request started."""
+        try:
+            if not self.has_events:
+                self._response.read()
+                return str(self._response.json()["execId"])
+            for chunk in self._chunks:
+                if events := list(self._parser.feed(chunk)):
+                    self._ready = events[1:]
+                    return str(json.loads(events[0].data)["execId"])
+        except httpx.TransportError as error:
+            raise ConnectionError("The API's answer was cut off") from error
+        raise ConnectionError("The API's answer was cut off")
+
+
 class Command:
     """A command that runs in a sandbox, whether or not anyone is watching."""
 
-    def __init__(self, http: Http, sandbox_id: str, id: str) -> None:
+    def __init__(
+        self,
+        http: Http,
+        sandbox_id: str,
+        id: str,
+        opened: Connection | None = None,
+    ) -> None:
         """Use ``sandbox.start()`` or ``sandbox.command()``."""
         #: Get the command back with ``sandbox.command(id)``.
         self.id = id
         self.sandbox_id = sandbox_id
         self._http = http
+        self._opened = opened
         self._path = f"/sandboxes/{quote(sandbox_id, safe='')}/execs/{quote(id, safe='')}"
 
     def __repr__(self) -> str:
@@ -57,19 +107,18 @@ class Command:
         something every 15 seconds, so that is noticed."""
         failures = 0
         while True:
-            headers = {"Accept": "text/event-stream"}
-            if after is not None:
-                headers["Last-Event-ID"] = after
             cause: Exception | None = None
             try:
-                with self._http.stream(
-                    "GET", f"{self._path}/stream", headers=headers, read_timeout=SILENCE
-                ) as response:
-                    parser = EventParser()
-                    for chunk in response.iter_bytes():
+                # The one that started it has its output from the start.
+                connection = self._opened if after is None else None
+                self._opened = None
+                if not connection:
+                    connection = self._connect(after)
+                try:
+                    for events in connection.events():
                         if given_up():
                             return
-                        for event in parser.feed(chunk):
+                        for event in events:
                             if event.event == "end":
                                 yield parse(CommandEnd, json.loads(event.data))
                                 return
@@ -83,6 +132,8 @@ class Command:
                                     json.loads(event.data)["text"],
                                     event.id,
                                 )
+                finally:
+                    connection.close()
             except httpx.TransportError as error:
                 cause = error
             if given_up():
@@ -91,6 +142,15 @@ class Command:
             if failures > self._http.max_retries:
                 raise ConnectionError("The command's output was cut off") from cause
             sleep(0.5 * 2 ** (failures - 1))
+
+    def _connect(self, after: str | None) -> Connection:
+        headers = {"Accept": "text/event-stream"}
+        if after is not None:
+            headers["Last-Event-ID"] = after
+        path = f"{self._path}/stream"
+        connection = Connection(self._http, "GET", path, headers=headers, read_timeout=SILENCE)
+        connection.open()
+        return connection
 
     def wait(
         self,
@@ -136,6 +196,12 @@ class Command:
             CommandInfo,
             self._http.json("POST", f"{self._path}/kill", json={"signal": signal}, repeatable=True),
         )
+
+    def _discard(self) -> None:
+        """Ends it before anyone read its output."""
+        if self._opened:
+            self._opened.close()
+        self._abandon()
 
     def _abandon(self) -> None:
         """Ends it, now that nobody waits for it any more."""

@@ -14,7 +14,7 @@ export type CreateSandbox = {
      */
     snapshotId?: string | null;
     /**
-     * How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. See [Sizes](/guides/sandboxes#sizes).
+     * How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. `large` needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes).
      */
     size?: 'small' | 'medium' | 'large';
     /**
@@ -45,7 +45,7 @@ export type UpdateSandbox = {
      */
     name?: string | null;
     /**
-     * Only while it is `paused`. Not smaller than it was when it paused, because its files may not fit then.
+     * Only while it is `paused`. Not smaller than it was when it paused, because its files may not fit then. `large` needs Pro or Scale.
      */
     size?: 'small' | 'medium' | 'large';
     /**
@@ -698,6 +698,10 @@ export type CreateSandboxErrors = {
      */
     402: Error;
     /**
+     * The workspace's plan doesn't have this size.
+     */
+    403: Error;
+    /**
      * There is no such snapshot in this workspace.
      */
     404: Error;
@@ -824,7 +828,7 @@ export type UpdateSandboxErrors = {
      */
     401: Error;
     /**
-     * The sandbox runs a CI job, so only that job can use it.
+     * The workspace's plan doesn't have this size. Or the sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
     /**
@@ -1039,7 +1043,7 @@ export type ForkSandboxErrors = {
      */
     402: Error;
     /**
-     * The sandbox runs a CI job, so only that job can use it.
+     * The workspace's plan doesn't have this size. Or the sandbox runs a CI job, so only that job can use it.
      */
     403: Error;
     /**
@@ -1348,7 +1352,7 @@ export type RunCommandError = RunCommandErrors[keyof RunCommandErrors];
 
 export type RunCommandResponses = {
     /**
-     * The command ended. A failed command answers 200 too.
+     * The command ended. A failed command answers 200 too. With `detach` and `Accept: text/event-stream`: a `start` event with the `execId`, and then the same events as [the command's stream](/guides/commands#what-the-api-sends).
      */
     200: CommandResult;
     /**

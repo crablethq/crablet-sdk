@@ -272,6 +272,10 @@ def out(id: str, text: str, event: str = "stdout") -> str:
     return f"id: {id}\nevent: {event}\ndata: {json.dumps({'text': text})}\n\n"
 
 
+def start() -> str:
+    return 'event: start\ndata: {"execId": "exec_1"}\n\n'
+
+
 def end(status: str = "exited", exit_code: int | None = 0) -> str:
     data = json.dumps({"execId": "exec_1", "status": status, "exitCode": exit_code})
     return f"event: end\ndata: {data}\n\n"

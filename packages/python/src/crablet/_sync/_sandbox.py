@@ -16,7 +16,7 @@ from .._types import (
     System,
     parse,
 )
-from ._command import Command
+from ._command import Command, Connection
 from ._files import Files
 from ._http import Http
 from ._previews import Previews
@@ -61,7 +61,7 @@ class SandboxRef:
         After ``timeout`` seconds the command is stopped, and this raises
         ``CommandTimeoutError``.
         """
-        started = finish(self.start(command, cwd=cwd, env=env), Command._abandon)
+        started = finish(self._start(command, cwd, env), Command._discard)
         result: CommandResult | CommandLostError
         try:
             with After(timeout, started._abandon) as timer:
@@ -99,6 +99,26 @@ class SandboxRef:
             json={"command": command, "cwd": cwd, "env": env, "detach": True},
         )
         return self.command(answer["execId"])
+
+    def _start(self, command: str, cwd: str | None, env: Mapping[str, str] | None) -> Command:
+        """Starts a command whose output then comes on the same connection."""
+        connection = Connection(
+            self._http,
+            "POST",
+            f"{self._path}/exec",
+            headers={"Accept": "text/event-stream"},
+            json={"command": command, "cwd": cwd, "env": env, "detach": True},
+        )
+        connection.open()
+        try:
+            id = connection.started()
+        except BaseException:
+            connection.close()
+            raise
+        if connection.has_events:
+            return Command(self._http, self.id, id, connection)
+        connection.close()
+        return self.command(id)
 
     def command(self, id: str) -> Command:
         """A command that was started before, by its ID."""

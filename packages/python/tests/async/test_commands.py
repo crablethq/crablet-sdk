@@ -1,7 +1,19 @@
 from __future__ import annotations
 
 import pytest
-from server import COMMAND, Api, answers, end, events, failure, hang_up, keepalives, out, started
+from server import (
+    COMMAND,
+    Api,
+    answers,
+    end,
+    events,
+    failure,
+    hang_up,
+    keepalives,
+    out,
+    start,
+    started,
+)
 
 from crablet import (
     AsyncCrablet,
@@ -35,6 +47,47 @@ async def test_runs_a_command(api: Api) -> None:
         "env": {"CI": "1"},
         "detach": True,
     }
+
+
+async def test_runs_a_command_in_one_request(api: Api) -> None:
+    api.expect(events(start() + out("2-0", "a\n") + out("4-0", "b\n", "stderr") + end()))
+    async with client(api) as crablet:
+        result = await crablet.sandbox("sbx_1").run("make")
+    assert result == CommandResult(0, "a\n", "b\n")
+    assert api.seen == ["POST /v1/sandboxes/sbx_1/exec"]
+    assert api.requests[0].headers["accept"] == "text/event-stream"
+
+
+async def test_carries_on_by_the_commands_id(api: Api) -> None:
+    api.expect(
+        events(start() + out("2-0", "a\n"), breaks=True),
+        events(out("4-0", "b\n") + end()),
+    )
+    async with client(api) as crablet:
+        result = await crablet.sandbox("sbx_1").run("make")
+    assert result.stdout == "a\nb\n"
+    assert api.seen[1] == "GET /v1/sandboxes/sbx_1/execs/exec_1/stream"
+    assert api.requests[1].headers["last-event-id"] == "2-0"
+
+
+async def test_never_runs_a_command_twice(api: Api) -> None:
+    for answer in (events(""), events("", breaks=True), hang_up):
+        api.expect(answer)
+        async with client(api) as crablet:
+            with pytest.raises(ConnectionError):
+                await crablet.sandbox("sbx_1").run("make")
+    assert len(api.requests) == 3
+
+
+async def test_notices_a_connection_that_went_silent(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("crablet._async._command.SILENCE", 0.1)
+    api.expect(events(start() + out("2-0", "a\n"), stays=1), events(end()))
+    async with client(api) as crablet:
+        result = await crablet.sandbox("sbx_1").run("make")
+    assert result.stdout == "a\n"
+    assert api.requests[1].headers["last-event-id"] == "2-0"
 
 
 async def test_carries_on_where_the_connection_broke(api: Api) -> None:

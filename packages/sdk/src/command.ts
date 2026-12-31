@@ -1,6 +1,6 @@
 import { CommandLostError, ConnectionError, CrabletError } from "./errors.ts"
-import { sleep, type Http } from "./http.ts"
-import { parseEvents } from "./sse.ts"
+import { sleep, type Http, type HttpRequest } from "./http.ts"
+import { parseEvents, type ServerSentEvent } from "./sse.ts"
 import type {
   CommandInfo,
   CommandResult,
@@ -38,6 +38,42 @@ export interface WaitOptions extends RequestOptions {
 /** The API sends something every 15 seconds, so this much silence is a dead connection. */
 const SILENCE_MS = 45_000
 
+/** A request that is answered with a command's events. */
+export class Connection {
+  /** From open() on. */
+  events!: AsyncGenerator<ServerSentEvent>
+  readonly #controller = new AbortController()
+  #silence: ReturnType<typeof setTimeout> | undefined
+
+  async open(
+    http: Http,
+    method: string,
+    path: string,
+    request: HttpRequest
+  ): Promise<Response> {
+    const { signal } = this.#controller
+    const response = await http.send(method, path, {
+      ...request,
+      signal,
+      headers: { ...request.headers, Accept: "text/event-stream" },
+    })
+    if (!response.body) throw new ConnectionError("The stream has no body")
+    const heard = () => {
+      clearTimeout(this.#silence)
+      if (!signal.aborted) this.#silence = setTimeout(this.close, SILENCE_MS)
+    }
+    heard()
+    this.events = parseEvents(response.body, signal, heard)
+    return response
+  }
+
+  /** Ends the request, or its events. */
+  readonly close = (): void => {
+    clearTimeout(this.#silence)
+    this.#controller.abort()
+  }
+}
+
 /** A command that runs in a sandbox, whether or not anyone is watching. */
 export class Command {
   /** Starts with `exec_`. Get the command back with `sandbox.command(id)`. */
@@ -45,12 +81,14 @@ export class Command {
   readonly sandboxId: string
   readonly #http: Http
   readonly #path: string
+  #opened: Connection | undefined
 
   /** Use `sandbox.start()` or `sandbox.command()`. */
-  constructor(http: Http, sandboxId: string, id: string) {
+  constructor(http: Http, sandboxId: string, id: string, opened?: Connection) {
     this.id = id
     this.sandboxId = sandboxId
     this.#http = http
+    this.#opened = opened
     this.#path = `/sandboxes/${encodeURIComponent(sandboxId)}/execs/${encodeURIComponent(id)}`
   }
 
@@ -70,30 +108,18 @@ export class Command {
     let failures = 0
     for (;;) {
       let cause: unknown
-      const connection = new AbortController()
-      const abort = () => connection.abort()
-      let silence: ReturnType<typeof setTimeout> | undefined
-      const heard = () => {
-        clearTimeout(silence)
-        silence = setTimeout(abort, SILENCE_MS)
-      }
+      // The one that started it has its output from the start.
+      const opened = after === undefined ? this.#opened : undefined
+      this.#opened = undefined
+      const connection = opened ?? new Connection()
       signal?.throwIfAborted()
-      signal?.addEventListener("abort", abort)
+      signal?.addEventListener("abort", connection.close)
       try {
-        const response = await this.#http.send("GET", `${this.#path}/stream`, {
-          signal: connection.signal,
-          headers: {
-            Accept: "text/event-stream",
-            ...(after !== undefined && { "Last-Event-ID": after }),
-          },
-        })
-        if (!response.body) throw new ConnectionError("The stream has no body")
-        heard()
-        for await (const { id, event, data } of parseEvents(
-          response.body,
-          connection.signal,
-          heard
-        )) {
+        if (!opened)
+          await connection.open(this.#http, "GET", `${this.#path}/stream`, {
+            headers: after === undefined ? {} : { "Last-Event-ID": after },
+          })
+        for await (const { id, event, data } of connection.events) {
           if (event === "end") {
             const { status, exitCode } = JSON.parse(data)
             yield { type: "end", status, exitCode }
@@ -111,9 +137,8 @@ export class Command {
         if (error instanceof CrabletError) throw error
         cause = error
       } finally {
-        clearTimeout(silence)
-        signal?.removeEventListener("abort", abort)
-        connection.abort()
+        signal?.removeEventListener("abort", connection.close)
+        connection.close()
       }
       if (failures++ >= this.#http.maxRetries)
         throw new ConnectionError("The command's output was cut off", { cause })
