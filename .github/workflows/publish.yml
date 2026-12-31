@@ -2,7 +2,8 @@ name: Publish
 
 # Checks every push to main, then publishes the packages whose version npm and
 # PyPI don't have yet. Both registries trust this workflow, so there are no
-# tokens. A new npm package's first version has to be published by hand.
+# tokens. A new npm package's first version has to be published by hand. Go has
+# no registry to publish to: a tag is a version.
 #
 # It also makes the command line's executables, for the GitHub release. From
 # there, Homebrew and https://crablet.dev/install.sh install them. On another
@@ -196,6 +197,38 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+      # For a module in a folder, Go wants the folder in front of the version.
+      - name: Tag the Go module
+        run: |
+          tag="go/v$(node -p "require('./packages/sdk/package.json').version")"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "There is a tag $tag"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # The command from the documentation. It also tells pkg.go.dev about the
+  # version.
+  go:
+    name: Go module
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - run: |
+          version=$(node -p "require('./packages/sdk/package.json').version")
+          cd "$(mktemp -d)"
+          printf '%s\n' 'package main' 'import crablet "github.com/crablethq/crablet-sdk/go"' 'func main() { print(crablet.Version) }' > main.go
+          go mod init example
+          go get "github.com/crablethq/crablet-sdk/go@v$version"
+          test "$(go run . 2>&1)" = "$version"
 
   homebrew:
     name: Homebrew formula

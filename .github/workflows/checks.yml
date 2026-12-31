@@ -42,3 +42,24 @@ jobs:
       - run: uv run ruff format --check && uv run ruff check
       - run: uv run mypy
       - run: uv run pytest
+
+  go:
+    name: Go SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # The oldest one it says it works with.
+          go-version: "1.26"
+          cache: false
+      - run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go mod tidy -diff && go vet ./...
+      - run: go test -race ./...
+      # Against the OpenAPI description. It is a module of its own.
+      - run: go mod tidy -diff && go vet ./... && go test ./...
+        working-directory: go/contract
