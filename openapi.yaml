@@ -1567,7 +1567,7 @@ components:
           example:
             error:
               code: sandbox_limit_reached
-              message: A workspace can have at most 500 live sandboxes. Pause or delete one, or wait for one to end.
+              message: A workspace can have at most 100 live sandboxes. Pause or delete one, or wait for one to end.
     SnapshotNotFound:
       description: There is no such snapshot in this workspace.
       content:
@@ -1597,7 +1597,7 @@ components:
           example:
             error:
               code: snapshot_limit_reached
-              message: A workspace can keep at most 500 snapshots and paused sandboxes together. Delete one first.
+              message: A workspace can keep at most 100 snapshots and paused sandboxes together. Delete one first.
     AnyLimitReached:
       description: The workspace has as many live sandboxes as it may, or no room to keep another snapshot or paused sandbox.
       content:
@@ -1610,13 +1610,13 @@ components:
               value:
                 error:
                   code: sandbox_limit_reached
-                  message: A workspace can have at most 500 live sandboxes. Pause or delete one, or wait for one to end.
+                  message: A workspace can have at most 100 live sandboxes. Pause or delete one, or wait for one to end.
             kept:
               summary: Snapshots and paused sandboxes
               value:
                 error:
                   code: snapshot_limit_reached
-                  message: A workspace can keep at most 500 snapshots and paused sandboxes together. Delete one first.
+                  message: A workspace can keep at most 100 snapshots and paused sandboxes together. Delete one first.
     ProviderError:
       description: The sandbox couldn't start or didn't answer. Try again.
       content:
@@ -2172,7 +2172,7 @@ components:
           type: integer
           description: How many may be live at once in this workspace.
           examples:
-            - 500
+            - 100
     RunCommand:
       type: object
       required:

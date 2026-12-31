@@ -42,7 +42,7 @@ crablet run --upload . --gitignore "npm ci && npm test"
 crablet run -i -- python3 - < script.py
 ```
 
-`run` makes a sandbox, shows the output live, deletes the sandbox and ends with the command's exit code. `--upload` copies a folder to `/workspace` first. It has 10 minutes, or what you say with `--timeout`, up to an hour. With `--idle-timeout 10m`, it has as long as the command runs, up to 24 hours.
+`run` makes a sandbox, shows the output live, deletes the sandbox and ends with the command's exit code. `--upload` copies a folder to `/workspace` first. It has 10 minutes, or what you say with `--timeout`, up to an hour. With `--idle-timeout 10m`, it has as long as the command runs, up to 24 hours on Free.
 
 One argument is a line of shell. Several are a program and its arguments, passed on exactly as they are. Everything behind the first word of the command belongs to the command, so put Crablet's options before it.
 

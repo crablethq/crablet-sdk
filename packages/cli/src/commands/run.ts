@@ -318,7 +318,7 @@ export function addRunCommands(program: Command) {
         .command("run")
         .summary("Run a command in a new sandbox, then delete the sandbox")
         .description(
-          "Run a command in a new sandbox, with its output live, then delete the sandbox. The sandbox has 10 minutes, unless you say otherwise with --timeout. With --idle-timeout, it has as long as the command runs, up to 24 hours."
+          "Run a command in a new sandbox, with its output live, then delete the sandbox. The sandbox has 10 minutes, unless you say otherwise with --timeout. With --idle-timeout, it has as long as the command runs, up to 24 hours on Free."
         )
         .usage("[options] [--] <command...>")
         .argument("<command...>", "what to run")

@@ -136,10 +136,13 @@ export async function openShell(
       }
       if (reason === "sandbox_stopped") {
         const { status } = await sandbox.get()
-        ending = /^paus/.test(status)
-          ? `The sandbox paused. To go on: crablet shell ${sandbox.id}`
-          : "The sandbox stopped."
-        break
+        // Otherwise it goes on already, on another machine.
+        if (status !== "running" && status !== "resuming") {
+          ending = /^paus/.test(status)
+            ? `The sandbox paused. To go on: crablet shell ${sandbox.id}`
+            : "The sandbox stopped."
+          break
+        }
       }
       terminal = undefined
       await write(stdout, RESET)

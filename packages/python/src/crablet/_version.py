@@ -1,2 +1,2 @@
 # The same as in pyproject.toml; a test compares them.
-VERSION = "0.15.0"
+VERSION = "0.15.1"
