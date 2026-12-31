@@ -583,6 +583,30 @@ describe("ssh", () => {
     expect(statuses()).toEqual(["paused"])
   })
 
+  test("asks the API only once about a deleted sandbox", async () => {
+    const { id } = api.add({}, "stopped")
+    const connect = async (host: string) => {
+      api.requests.length = 0
+      const { exitCode, stderr } = await crablet(["ssh-proxy", host])
+      expect(exitCode).toBe(1)
+      return { stderr, requests: api.requests.length }
+    }
+    const first = await connect(`${id}.crablet`)
+    expect(first.stderr).toContain(`Sandbox ${id} was deleted`)
+    expect(first.requests).toBeGreaterThan(0)
+    for (const host of [`${id}.crablet`, `${id}.app.crablet`])
+      expect(await connect(host)).toEqual({ ...first, requests: 0 })
+  })
+
+  test("asks again about a sandbox that was only starting", async () => {
+    const sandbox = api.add({}, "creating")
+    const host = `${sandbox.id}.crablet`
+    expect(await crablet(["ssh-proxy", host])).toMatchObject({ exitCode: 1 })
+    sandbox.status = "running"
+    api.ssh = (socket) => socket.close(1000)
+    expect(await crablet(["ssh-proxy", host])).toMatchObject({ exitCode: 0 })
+  })
+
   test("the proxy says why it can't connect", async () => {
     api.add({ name: "web" })
     for (const [code, reason, message] of [

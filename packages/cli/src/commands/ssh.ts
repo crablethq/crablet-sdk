@@ -3,14 +3,14 @@
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { realpathSync } from "node:fs"
-import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { access, link, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Readable, Writable } from "node:stream"
 import { setTimeout as sleep } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 
-import { ApiError, type SshConnection } from "@crablethq/sdk"
+import { ApiError, type SandboxRef, type SshConnection } from "@crablethq/sdk"
 import type { Command } from "commander"
 
 import { client } from "../client.ts"
@@ -223,10 +223,57 @@ For other editors and apps: https://docs.crablet.dev/guides/ssh`
 }
 
 /**
- * How long an app waits for the answer that its sandbox is paused. Orca tries
- * again at once, whatever the answer, and otherwise did so ten times a second.
+ * How long an app waits for the answer that its sandbox is paused or gone. Orca
+ * tries again at once, whatever the answer, and otherwise did so ten times a
+ * second.
  */
-const PAUSED_ANSWER_MS = 15_000
+const APP_ANSWER_MS = 15_000
+
+/** Waits before an app gets its answer: until ssh gives up, at most. */
+async function holdApp() {
+  const timer = new AbortController()
+  const { signal } = timer
+  const waited = sleep(APP_ANSWER_MS, undefined, { signal }).catch(() => {})
+  await Promise.race([waited, once(process.stdin.resume(), "close")])
+  // A timer that still runs would keep this program open.
+  timer.abort()
+  process.stdin.destroy()
+}
+
+/**
+ * An empty file for each deleted sandbox that something still connected to.
+ * Some apps try again for days, and this answers them without asking the API. A
+ * deleted sandbox never comes back, so a file is never wrong later.
+ */
+const goneFile = (env: Env, id: string) => path.join(sshFolder(env), "gone", id)
+
+const isKnownGone = (env: Env, id: string) =>
+  access(goneFile(env, id)).then(
+    () => true,
+    () => false
+  )
+
+/** Asks the API. A sandbox that is still starting couldn't resume either. */
+async function isGone(sandbox: SandboxRef): Promise<boolean> {
+  const info = await sandbox.get().catch(() => null)
+  return info?.status === "stopping" || info?.status === "stopped"
+}
+
+async function rememberGone(env: Env, id: string) {
+  const file = goneFile(env, id)
+  try {
+    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+    await writeFile(file, "", { mode: 0o600 })
+  } catch {
+    // The next try asks the API again.
+  }
+}
+
+const goneError = (id: string) =>
+  new CliError(
+    `Sandbox ${id} was deleted`,
+    "If an app keeps trying to connect, remove this host there."
+  )
 
 /** SSH's ProxyCommand: its stdin and stdout are the connection. */
 async function proxy(host: string) {
@@ -237,6 +284,10 @@ async function proxy(host: string) {
     find(host.slice(0, host.length - suffix.length)),
     ensureKey(process.env).then((file) => readFile(`${file}.pub`, "utf8")),
   ])
+  if (await isKnownGone(process.env, sandbox.id)) {
+    if (background) await holdApp()
+    throw goneError(sandbox.id)
+  }
   let connection: SshConnection
   try {
     connection = await sandbox.connectSsh({
@@ -244,13 +295,14 @@ async function proxy(host: string) {
       background,
     })
   } catch (error) {
-    const isPaused =
-      error instanceof ApiError && error.code === "sandbox_not_running"
-    if (!background || !isPaused) throw error
-    // Until ssh gives up, at most.
-    const gone = once(process.stdin.resume(), "close")
-    await Promise.race([sleep(PAUSED_ANSWER_MS), gone])
-    process.stdin.destroy()
+    const code = error instanceof ApiError ? error.code : null
+    if (code === "sandbox_not_paused" && (await isGone(sandbox))) {
+      await rememberGone(process.env, sandbox.id)
+      if (background) await holdApp()
+      throw goneError(sandbox.id)
+    }
+    if (!background || code !== "sandbox_not_running") throw error
+    await holdApp()
     throw new CliError(
       "The sandbox is paused, because nobody used it",
       `To go on: crablet resume ${sandbox.id}`

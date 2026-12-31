@@ -154,7 +154,10 @@ export class FakeApi {
       const sandbox = this.sandboxes.find((sandbox) => sandbox.id === id)
       if (!sandbox) return socket.end("HTTP/1.1 404 Not Found\r\n\r\n")
       this.sshQueries.push(url.searchParams)
-      if (sandbox.status === "paused" && url.searchParams.has("background"))
+      if (
+        !["running", "paused"].includes(sandbox.status) ||
+        (sandbox.status === "paused" && url.searchParams.has("background"))
+      )
         return socket.end("HTTP/1.1 409 Conflict\r\n\r\n")
       sockets.handleUpgrade(request, socket, head, (webSocket) =>
         this.ssh(webSocket, url.searchParams.get("publicKey"))
@@ -331,6 +334,8 @@ export class FakeApi {
       return json(200, this.#info(sandbox))
     }
     if (part === "resume") {
+      if (!["running", "paused"].includes(sandbox.status))
+        return fail(409, "sandbox_not_paused")
       sandbox.status = "running"
       return json(200, this.#info(sandbox))
     }

@@ -1,6 +1,6 @@
 {
   "name": "crablet",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "Command line for Crablet: cloud sandboxes for AI agents",
   "keywords": [
     "agents",
