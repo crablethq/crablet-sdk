@@ -174,6 +174,17 @@ for i, copy in enumerate(sandbox.fork(count=3)):  # up to 10
 
 Every copy goes on from the same moment, with the files and the running programs of the first. The copies count toward your limit of running sandboxes. Forking ends the terminals of the first; its commands go on.
 
+## Start with a repository
+
+Name a Git repository, and the sandbox gets it, with its packages installed and its servers running. [Two scripts in it](https://docs.crablet.dev/guides/repositories) say how:
+
+```python
+sandbox = crablet.sandboxes.create(repo="https://github.com/acme/app")
+repo = sandbox.info.repo
+sandbox.command(repo.setup_exec_id).wait()
+sandbox.run("npm test", cwd=repo.path)
+```
+
 ## Snapshots
 
 A snapshot keeps the files, to start new sandboxes from whenever you want:

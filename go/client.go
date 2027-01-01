@@ -107,8 +107,13 @@ type CreateSandboxOptions struct {
 	Image Image
 	// SnapshotID starts it from this snapshot's files instead of an image.
 	SnapshotID string
+	// Repo is the HTTPS address of a Git repository to start with. A command clones
+	// it and runs its .crablet/setup.sh and .crablet/start.sh: wait for the one with
+	// the ID SetupExecID in [SandboxRepo]. Not together with SnapshotID, and not for
+	// [ImageCI].
+	Repo string
 	// Size is how much CPU, memory and disk it gets. Default: [SizeSmall], or the
-	// snapshot's size.
+	// snapshot's size, or the smallest one that the repository was set up with.
 	Size Size
 	// User runs its commands and owns its files. [UserUbuntu] has sudo, for
 	// programs that refuse to run as root. Default: [UserRoot]. Not together with
@@ -130,20 +135,21 @@ type CreateSandboxOptions struct {
 // Create starts a sandbox, and returns when it is running.
 func (s *Sandboxes) Create(ctx context.Context, opts *CreateSandboxOptions) (*Sandbox, error) {
 	o := value(opts)
-	if o.SnapshotID == "" {
+	if o.SnapshotID == "" && o.Repo == "" {
 		o.Image = cmp.Or(o.Image, ImageBase)
 		o.Size = cmp.Or(o.Size, SizeSmall)
 	}
 	input := struct {
 		Image              Image    `json:"image,omitempty"`
 		SnapshotID         string   `json:"snapshotId,omitempty"`
+		Repo               string   `json:"repo,omitempty"`
 		Size               Size     `json:"size,omitempty"`
 		User               User     `json:"user,omitempty"`
 		IdleTimeoutSeconds *int     `json:"idleTimeoutSeconds,omitempty"`
 		TimeoutSeconds     *int     `json:"timeoutSeconds,omitempty"`
 		Name               string   `json:"name,omitempty"`
 		Network            *Network `json:"network,omitempty"`
-	}{o.Image, o.SnapshotID, o.Size, o.User, seconds(o.IdleTimeout), seconds(o.Timeout), o.Name, o.Network}
+	}{o.Image, o.SnapshotID, o.Repo, o.Size, o.User, seconds(o.IdleTimeout), seconds(o.Timeout), o.Name, o.Network}
 	var info SandboxInfo
 	if err := s.api.json(ctx, http.MethodPost, "/sandboxes", request{json: input}, &info); err != nil {
 		return nil, err

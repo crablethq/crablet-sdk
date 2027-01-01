@@ -48,6 +48,7 @@ class AsyncSandboxes:
         *,
         image: SandboxImage | None = None,
         snapshot_id: str | None = None,
+        repo: str | None = None,
         size: SandboxSize | None = None,
         user: SandboxUser | None = None,
         idle_timeout_seconds: int | None = None,
@@ -60,7 +61,12 @@ class AsyncSandboxes:
 
         :param image: What it starts with. Default: ``base``.
         :param snapshot_id: Start from this snapshot's files instead of an image.
-        :param size: Default: ``small``, or the snapshot's size.
+        :param repo: The HTTPS address of a Git repository to start with. A command
+            clones it and runs its ``.crablet/setup.sh`` and ``.crablet/start.sh``:
+            wait for the one with the ID ``sandbox.info.repo.setup_exec_id``. Not
+            together with ``snapshot_id``, and not for the ``ci`` image.
+        :param size: Default: ``small``, or the snapshot's size, or the smallest one
+            that the repository was set up with.
         :param user: Who runs its commands and owns its files. ``ubuntu`` has sudo,
             and only the ``base`` image has it. Default: ``root``. A sandbox from a
             snapshot has the snapshot's user.
@@ -74,7 +80,7 @@ class AsyncSandboxes:
             secret. Default: the whole Internet.
         :param secrets: Headers to add to its HTTPS requests on their way out.
         """
-        if snapshot_id is None:
+        if snapshot_id is None and repo is None:
             image = image or "base"
             size = size or "small"
         network: dict[str, Any] | None = None
@@ -89,6 +95,7 @@ class AsyncSandboxes:
             json={
                 "image": image,
                 "snapshotId": snapshot_id,
+                "repo": repo,
                 "size": size,
                 "user": user,
                 "idleTimeoutSeconds": idle_timeout_seconds,

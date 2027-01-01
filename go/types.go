@@ -103,10 +103,22 @@ type SandboxInfo struct {
 	ManagedBy string `json:"managedBy"`
 	// SnapshotID is the snapshot it started from.
 	SnapshotID string `json:"snapshotId"`
+	// Repo is nil if it was created without one, and for forks.
+	Repo *SandboxRepo `json:"repo"`
 	// Kept is empty if it started from an image and never paused.
 	Kept Kept `json:"kept"`
 	// Network is nil if it has full Internet access and no secrets.
 	Network *NetworkRules `json:"network"`
+}
+
+// SandboxRepo is the repository that a sandbox was created with.
+type SandboxRepo struct {
+	URL string `json:"url"`
+	// Path is the directory it is in.
+	Path string `json:"path"`
+	// SetupExecID is the command that gets it ready. Once that has exited with 0,
+	// you can work in it.
+	SetupExecID string `json:"setupExecId"`
 }
 
 type sandboxList struct {

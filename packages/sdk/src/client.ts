@@ -18,7 +18,17 @@ export interface CreateSandboxOptions extends RequestOptions {
   image?: SandboxImage
   /** Start from this snapshot's files instead of an image. */
   snapshotId?: string
-  /** Default: `small`, or the snapshot's size. */
+  /**
+   * The HTTPS address of a Git repository to start with. A command clones it and
+   * runs its `.crablet/setup.sh` and `.crablet/start.sh`. Wait for it with
+   * `sandbox.command(sandbox.info.repo!.setupExecId).wait()`. Not together with
+   * `snapshotId`, and not for the `ci` image.
+   */
+  repo?: string
+  /**
+   * Default: `small`, or the snapshot's size, or the smallest one that the
+   * repository was set up with.
+   */
   size?: SandboxSize
   /**
    * Who runs its commands and owns its files. `ubuntu` has `sudo`, for programs
@@ -115,7 +125,7 @@ export class Sandboxes {
   async create(options: CreateSandboxOptions = {}): Promise<Sandbox> {
     const { signal, ...input } = options
     const json: CreateSandbox =
-      input.snapshotId === undefined
+      input.snapshotId === undefined && input.repo === undefined
         ? {
             ...input,
             image: input.image ?? "base",

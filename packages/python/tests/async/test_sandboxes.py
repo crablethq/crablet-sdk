@@ -19,6 +19,7 @@ from crablet import (
     AsyncCrablet,
     CrabletError,
     NetworkRules,
+    SandboxRepo,
     Secret,
     SecretRule,
     SnapshotFailedError,
@@ -52,6 +53,16 @@ async def test_a_snapshots_image_and_size_are_kept(api: Api) -> None:
     async with client(api) as crablet:
         await crablet.sandboxes.create(snapshot_id="snap_1")
     assert api.requests[0].json == {"snapshotId": "snap_1"}
+
+
+async def test_a_repository_decides_about_the_size(api: Api) -> None:
+    url = "https://github.com/acme/app"
+    repo = {"url": url, "path": "/workspace/app", "setupExecId": "exec_1"}
+    api.expect(sandbox(repo=repo))
+    async with client(api) as crablet:
+        made = await crablet.sandboxes.create(repo=url)
+    assert api.requests[0].json == {"repo": url}
+    assert made.info.repo == SandboxRepo(url, "/workspace/app", "exec_1")
 
 
 async def test_another_user(api: Api) -> None:

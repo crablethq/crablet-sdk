@@ -22,7 +22,7 @@ paths:
       tags:
         - Sandboxes
       summary: Create a sandbox
-      description: Starts a sandbox, from an image or a snapshot, and answers when it is running. It pauses when nobody uses it, and keeps its files. With `timeoutSeconds`, it is deleted at that time instead.
+      description: Starts a sandbox, from an image or a snapshot or with a Git repository, and answers when it is running. It pauses when nobody uses it, and keeps its files. With `timeoutSeconds`, it is deleted at that time instead.
       requestBody:
         required: true
         content:
@@ -45,6 +45,10 @@ paths:
                 summary: From a snapshot
                 value:
                   snapshotId: snap_5e2d8b1f04c7a96e3d5b7f12
+              repo:
+                summary: With a repository
+                value:
+                  repo: https://github.com/acme/app
       responses:
         "201":
           description: The sandbox is running.
@@ -224,6 +228,7 @@ paths:
                 stopReason: deleted
                 managedBy: null
                 snapshotId: null
+                repo: null
                 kept: null
                 network: null
         "202":
@@ -249,6 +254,7 @@ paths:
                 stopReason: deleted
                 managedBy: null
                 snapshotId: null
+                repo: null
                 kept: null
                 network: null
         "401":
@@ -288,6 +294,7 @@ paths:
                 stopReason: null
                 managedBy: null
                 snapshotId: null
+                repo: null
                 kept: memory
                 network: null
         "202":
@@ -313,6 +320,7 @@ paths:
                 stopReason: null
                 managedBy: null
                 snapshotId: null
+                repo: null
                 kept: null
                 network: null
         "400":
@@ -385,6 +393,7 @@ paths:
                 stopReason: null
                 managedBy: null
                 snapshotId: null
+                repo: null
                 kept: memory
                 network: null
         "202":
@@ -410,6 +419,7 @@ paths:
                 stopReason: null
                 managedBy: null
                 snapshotId: null
+                repo: null
                 kept: null
                 network: null
         "400":
@@ -503,6 +513,7 @@ paths:
                     stopReason: null
                     managedBy: null
                     snapshotId: null
+                    repo: null
                     kept: memory
                     network: null
         "400":
@@ -1681,19 +1692,26 @@ components:
           enum:
             - base
             - ci
-          description: What the sandbox starts with. Required, unless you send `snapshotId`. See [Images](/guides/sandboxes#images).
+          description: What the sandbox starts with. Required, unless you send `snapshotId` or `repo`. See [Images](/guides/sandboxes#images).
         snapshotId:
           type:
             - string
             - "null"
           description: Start from this snapshot's files instead of an image. See [Snapshots](/guides/snapshots).
+        repo:
+          type:
+            - string
+            - "null"
+          description: "The HTTPS address of a Git repository to start with. A command clones it and runs its `.crablet/setup.sh` and `.crablet/start.sh`: follow the `setupExecId` in the answer. The setup is saved for your workspace's next sandboxes with this repository. Not together with `snapshotId`, and only with the `base` image. See [Repositories](/guides/repositories)."
+          examples:
+            - https://github.com/acme/app
         size:
           type: string
           enum:
             - small
             - medium
             - large
-          description: How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. `large` needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes).
+          description: How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. With `repo`, it is the smallest size that the repository was set up with, or `small`. `large` needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes).
         user:
           type: string
           enum:
@@ -1901,6 +1919,7 @@ components:
         - stopReason
         - managedBy
         - snapshotId
+        - repo
         - kept
         - network
       properties:
@@ -2005,6 +2024,11 @@ components:
             - string
             - "null"
           description: The snapshot it started from.
+        repo:
+          anyOf:
+            - $ref: "#/components/schemas/SandboxRepo"
+            - type: "null"
+          description: The repository you created it with. `null` if there is none, and for forks.
         kept:
           type:
             - string
@@ -2036,8 +2060,25 @@ components:
         stopReason: null
         managedBy: null
         snapshotId: null
+        repo: null
         kept: null
         network: null
+    SandboxRepo:
+      type: object
+      required:
+        - url
+        - path
+        - setupExecId
+      properties:
+        url:
+          type: string
+          description: Its HTTPS address.
+        path:
+          type: string
+          description: The directory it is in.
+        setupExecId:
+          type: string
+          description: The exec ID of the command that gets it ready. Once that has exited with 0, you can work in it.
     ForkList:
       type: object
       required:

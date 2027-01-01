@@ -56,6 +56,18 @@ class NetworkRules:
 
 
 @dataclass(frozen=True)
+class SandboxRepo:
+    """The repository that a sandbox was created with."""
+
+    url: str
+    #: The directory it is in.
+    path: str
+    #: The command that gets it ready. Once that has exited with 0, you can work
+    #: in it.
+    setup_exec_id: str
+
+
+@dataclass(frozen=True)
 class SandboxInfo:
     """A sandbox as the API describes it."""
 
@@ -83,6 +95,8 @@ class SandboxInfo:
     #: ``ci`` for a sandbox that runs a GitHub Actions job.
     managed_by: Literal["ci"] | None
     snapshot_id: str | None
+    #: None if it was created without one, and for forks.
+    repo: SandboxRepo | None
     #: What it has from before it paused, or of the sandbox or snapshot it started
     #: from. ``memory``: everything, and its processes go on. ``files``: only the
     #: files, so start its processes again.

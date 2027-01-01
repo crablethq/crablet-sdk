@@ -177,7 +177,7 @@ func TestStopsWithItsContext(t *testing.T) {
 }
 
 func TestCreatesAndDeletes(t *testing.T) {
-	client, api := serve(t, nil, sandbox("running"), sandbox("stopped"), sandbox("running"))
+	client, api := serve(t, nil, sandbox("running"), sandbox("stopped"), sandbox("running"), sandbox("running"))
 	made := must[*crablet.Sandbox](t)(client.Sandboxes.Create(t.Context(), &crablet.CreateSandboxOptions{
 		Name:    "Fix it",
 		Timeout: 1500 * time.Millisecond,
@@ -190,12 +190,16 @@ func TestCreatesAndDeletes(t *testing.T) {
 		t.Errorf("got %v and %+v", err, made.Info())
 	}
 	must[*crablet.Sandbox](t)(client.Sandboxes.Create(t.Context(), &crablet.CreateSandboxOptions{SnapshotID: "snap_1"}))
-	api.expect(t, "POST /v1/sandboxes", "DELETE /v1/sandboxes/sbx_1", "POST /v1/sandboxes")
+	must[*crablet.Sandbox](t)(client.Sandboxes.Create(t.Context(), &crablet.CreateSandboxOptions{Repo: "https://github.com/acme/app"}))
+	api.expect(t, "POST /v1/sandboxes", "DELETE /v1/sandboxes/sbx_1", "POST /v1/sandboxes", "POST /v1/sandboxes")
 	if got, want := api.seen()[0].body, `{"image":"base","size":"small","timeoutSeconds":2,"name":"Fix it","network":{"allowedHosts":[]}}`; got != want {
 		t.Errorf("sent %s", got)
 	}
 	// Its snapshot decides about the image and the size.
 	if got := api.seen()[2].body; got != `{"snapshotId":"snap_1"}` {
+		t.Errorf("sent %s", got)
+	}
+	if got := api.seen()[3].body; got != `{"repo":"https://github.com/acme/app"}` {
 		t.Errorf("sent %s", got)
 	}
 }

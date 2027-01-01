@@ -39,6 +39,7 @@ SANDBOX = {
     "stopReason": None,
     "managedBy": None,
     "snapshotId": None,
+    "repo": None,
     "kept": None,
     "network": None,
 }

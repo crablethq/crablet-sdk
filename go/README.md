@@ -188,6 +188,19 @@ for i, fork := range copies {
 
 Every copy goes on from the same moment, with the files and the running programs of the first. The copies count toward your limit of running sandboxes. Forking ends the terminals and SSH connections of the first; its commands go on.
 
+## Start with a repository
+
+Name a Git repository, and the sandbox gets it, with its packages installed and its servers running. [Two scripts in it](https://docs.crablet.dev/guides/repositories) say how:
+
+```go
+sandbox, err := client.Sandboxes.Create(ctx, &crablet.CreateSandboxOptions{
+	Repo: "https://github.com/acme/app",
+})
+repo := sandbox.Info().Repo
+_, err = sandbox.Command(repo.SetupExecID).Wait(ctx, nil)
+result, err := sandbox.Run(ctx, "npm test", &crablet.RunOptions{Cwd: repo.Path})
+```
+
 ## Snapshots
 
 A snapshot keeps the files, to start new sandboxes from whenever you want:

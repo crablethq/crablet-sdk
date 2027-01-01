@@ -6,7 +6,7 @@ export type ClientOptions = {
 
 export type CreateSandbox = {
     /**
-     * What the sandbox starts with. Required, unless you send `snapshotId`. See [Images](/guides/sandboxes#images).
+     * What the sandbox starts with. Required, unless you send `snapshotId` or `repo`. See [Images](/guides/sandboxes#images).
      */
     image?: 'base' | 'ci';
     /**
@@ -14,7 +14,11 @@ export type CreateSandbox = {
      */
     snapshotId?: string | null;
     /**
-     * How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. `large` needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes).
+     * The HTTPS address of a Git repository to start with. A command clones it and runs its `.crablet/setup.sh` and `.crablet/start.sh`: follow the `setupExecId` in the answer. The setup is saved for your workspace's next sandboxes with this repository. Not together with `snapshotId`, and only with the `base` image. See [Repositories](/guides/repositories).
+     */
+    repo?: string | null;
+    /**
+     * How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. With `repo`, it is the smallest size that the repository was set up with, or `small`. `large` needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes).
      */
     size?: 'small' | 'medium' | 'large';
     /**
@@ -205,6 +209,10 @@ export type Sandbox = {
      */
     snapshotId: string | null;
     /**
+     * The repository you created it with. `null` if there is none, and for forks.
+     */
+    repo: SandboxRepo | null;
+    /**
      * What it has from before it paused, or of the sandbox or snapshot it started from. `memory`: everything, and its processes go on. `files`: only the files, so start its processes again. While it is paused, this is what was saved. `null` if it started from an image and never paused.
      */
     kept: 'files' | 'memory' | null;
@@ -212,6 +220,21 @@ export type Sandbox = {
      * Its network rules. `null` means full Internet access and no secrets.
      */
     network: NetworkRules | null;
+};
+
+export type SandboxRepo = {
+    /**
+     * Its HTTPS address.
+     */
+    url: string;
+    /**
+     * The directory it is in.
+     */
+    path: string;
+    /**
+     * The exec ID of the command that gets it ready. Once that has exited with 0, you can work in it.
+     */
+    setupExecId: string;
 };
 
 export type ForkList = {

@@ -219,6 +219,7 @@ export class FakeApi {
       stoppedAt: status === "stopped" ? createdAt : null,
       managedBy: null,
       snapshotId: null,
+      repo: null,
       kept: this.kept,
       network: input.network ?? null,
     }

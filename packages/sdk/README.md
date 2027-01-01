@@ -145,6 +145,19 @@ await Promise.all(copies.map((copy, i) => copy.run(`./try-fix.sh ${i}`)))
 
 Every copy goes on from the same moment, with the files and the running programs of the first. The copies count toward your limit of running sandboxes. Forking ends the terminals and SSH connections of the first; its commands go on.
 
+## Start with a repository
+
+Name a Git repository, and the sandbox gets it, with its packages installed and its servers running. [Two scripts in it](https://docs.crablet.dev/guides/repositories) say how:
+
+```ts
+const sandbox = await crablet.sandboxes.create({
+  repo: "https://github.com/acme/app",
+})
+const { path, setupExecId } = sandbox.info!.repo!
+await sandbox.command(setupExecId).wait()
+await sandbox.run("npm test", { cwd: path })
+```
+
 ## Snapshots
 
 A snapshot keeps the files, to start new sandboxes from whenever you want:

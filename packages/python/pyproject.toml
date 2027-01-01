@@ -1,6 +1,6 @@
 [project]
 name = "crablet"
-version = "0.17.0"
+version = "0.18.0"
 description = "Python SDK for Crablet: cloud sandboxes for AI agents"
 readme = "README.md"
 requires-python = ">=3.10"
