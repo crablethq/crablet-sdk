@@ -26,6 +26,7 @@ def properties(schema: str) -> Any:
     [
         (crablet.SandboxInfo, properties("Sandbox")),
         (crablet.NetworkRules, properties("NetworkRules")),
+        (crablet.SecretRule, properties("NetworkRules")["secrets"]["items"]["properties"]),
         (crablet.SnapshotInfo, properties("Snapshot")),
         (crablet.SnapshotPage, properties("SnapshotList")),
         (crablet.SandboxPage, properties("SandboxList")),

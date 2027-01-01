@@ -341,7 +341,7 @@ var calls = []call{
 			IdleTimeout: minutes, Timeout: minutes,
 			Network: &crablet.Network{
 				AllowedHosts: []string{"api.test"},
-				Secrets:      []crablet.Secret{{Host: "api.test", Header: "Authorization", Value: "x"}},
+				Secrets:      []crablet.Secret{{Host: "api.test", Header: "Authorization", Value: "x", Env: "API_KEY"}},
 			},
 		}))
 	}},

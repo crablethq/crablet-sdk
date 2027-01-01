@@ -29,7 +29,7 @@ export async function setNetwork(
   network: {
     allowedHosts: string[] | null
     /** One without a value keeps the one it has. */
-    secrets: { host: string; header: string; value?: string }[]
+    secrets: { host: string; header: string; value?: string; env?: string }[]
   }
 ): Promise<void> {
   const found = await findApiKey(process.env)

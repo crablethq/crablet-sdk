@@ -32,16 +32,19 @@ describe("secrets", () => {
       host: "api.github.com",
       header: "Authorization",
       value: "Bearer t0ken",
+      env: "TOKEN",
     })
     expect(parseSecret("api.example.com:X-Api-Key=TOKEN", env)).toEqual({
       host: "api.example.com",
       header: "X-Api-Key",
       value: "t0ken",
+      env: "TOKEN",
     })
   })
 
   test("sign in git, which uses Basic", () => {
-    const { value } = parseSecret("github.com=TOKEN", env)
+    const { value, ...secret } = parseSecret("github.com=TOKEN", env)
+    expect(secret).toEqual({ host: "github.com", header: "Authorization" })
     expect(value).toMatch(/^Basic /)
     expect(Buffer.from(value.slice(6), "base64").toString()).toBe(
       "x-access-token:t0ken"

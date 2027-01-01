@@ -1796,6 +1796,13 @@ components:
                 description: The header's value. It is never returned.
                 examples:
                   - Bearer ghp_...
+              env:
+                type:
+                  - string
+                  - "null"
+                description: The environment variable that programs in the sandbox look for. Commands and the terminal start with it, but it holds the placeholder `crablet-adds-the-real-value`, not the value.
+                examples:
+                  - GH_TOKEN
     NetworkChange:
       type: object
       additionalProperties: false
@@ -1838,6 +1845,13 @@ components:
                 description: The header's value. Leave it out to keep the one that the sandbox has for this host and header.
                 examples:
                   - Bearer ghp_...
+              env:
+                type:
+                  - string
+                  - "null"
+                description: The environment variable that programs in the sandbox look for. Commands and the terminal start with it, but it holds the placeholder `crablet-adds-the-real-value`, not the value. Left out without a `value` too, it stays as it is. `null` takes it away.
+                examples:
+                  - GH_TOKEN
     NetworkRules:
       type: object
       required:
@@ -1865,6 +1879,9 @@ components:
                 type: string
               header:
                 type: string
+              env:
+                type: string
+                description: The environment variable that holds a placeholder for it, if it has one.
     Sandbox:
       type: object
       required:

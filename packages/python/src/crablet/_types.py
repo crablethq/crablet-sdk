@@ -29,15 +29,21 @@ class Secret:
     host: str
     header: str
     value: str
+    #: The environment variable that programs look for, such as ``GH_TOKEN``. In
+    #: the sandbox it holds a placeholder, not the value.
+    env: str | None = None
 
     def __repr__(self) -> str:
-        return f"Secret(host={self.host!r}, header={self.header!r}, value=...)"
+        env = "" if self.env is None else f", env={self.env!r}"
+        return f"Secret(host={self.host!r}, header={self.header!r}, value=...{env})"
 
 
 @dataclass(frozen=True)
 class SecretRule:
     host: str
     header: str
+    #: The environment variable that holds a placeholder for it, if it has one.
+    env: str | None = None
 
 
 @dataclass(frozen=True)

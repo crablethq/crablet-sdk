@@ -47,13 +47,16 @@ export interface Secret {
   host: string
   header: string
   value: string
+  env?: string
 }
 
 /**
  * `host=VARIABLE` sends the token in VARIABLE as `Authorization: Bearer`, and
  * `host:Header=VARIABLE` sends VARIABLE as the header's whole value. It takes a
  * variable's name, not a value, so that secrets stay out of the shell's history,
- * the process list and an agent's transcript.
+ * the process list and an agent's transcript. Programs in the sandbox find the
+ * same variable, with a placeholder. Not for github.com: Git doesn't look for
+ * one, and others would send the placeholder to api.github.com.
  */
 export function parseSecret(entry: string, env: Env): Secret {
   const match = /^([^=:\s]+)(?::([^=:\s]+))?=([A-Za-z_][A-Za-z0-9_]*)$/.exec(
@@ -67,10 +70,15 @@ export function parseSecret(entry: string, env: Env): Secret {
     )
   const [, host = "", header, name = ""] = match
   const value = variable(env, name, "--secret")
-  if (header) return { host, header, value }
+  if (header) return { host, header, value, env: name }
   return host.toLowerCase() === "github.com"
     ? githubSecret(value)
-    : { host, header: "Authorization", value: `Bearer ${value}` }
+    : {
+        host,
+        header: "Authorization",
+        value: `Bearer ${value}`,
+        env: name,
+      }
 }
 
 /** Git signs in with Basic: https://github.com takes a token as the password. */

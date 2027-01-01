@@ -173,6 +173,7 @@ describe("run", () => {
             host: "api.example.com",
             header: "Authorization",
             value: "Bearer t0ken",
+            env: "TOKEN",
           },
         ],
       },

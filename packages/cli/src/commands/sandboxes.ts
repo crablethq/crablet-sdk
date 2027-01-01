@@ -100,7 +100,10 @@ async function get(id: string, { json }: Json) {
         : "all",
       Secrets:
         network?.secrets
-          .map(({ host, header }) => `${header} for ${host}`)
+          .map(
+            ({ host, header, env }) =>
+              `${header} for ${host}${env ? `, named ${env}` : ""}`
+          )
           .join(", ") || null,
       "Managed by": info.managedBy,
     })

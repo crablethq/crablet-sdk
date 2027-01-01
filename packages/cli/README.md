@@ -185,7 +185,7 @@ crablet run --secret github.com=GITHUB_TOKEN git clone https://github.com/you/pr
 crablet create --secret api.example.com:X-Api-Key=EXAMPLE_KEY --allow-host "*.npmjs.org"
 ```
 
-`--secret` takes a host and the name of a variable that is set on your computer. Crablet adds the value to the requests on their way out, so nothing in the sandbox can read it. With `--allow-host`, the sandbox reaches only the hosts you name.
+`--secret` takes a host and the name of a variable that is set on your computer. Crablet adds the value to the requests on their way out, so nothing in the sandbox can read it. The sandbox has a variable with the same name, for tools that ask for a token, but it holds a placeholder. With `--allow-host`, the sandbox reaches only the hosts you name.
 
 ## In scripts and for agents
 

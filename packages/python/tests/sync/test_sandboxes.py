@@ -62,17 +62,18 @@ def test_another_user(api: Api) -> None:
 
 
 def test_network_rules(api: Api) -> None:
-    rules = {"allowedHosts": [], "secrets": [{"host": "api.test", "header": "X-Key"}]}
+    rule = {"host": "api.test", "header": "X-Key", "env": "KEY"}
+    rules = {"allowedHosts": [], "secrets": [rule]}
     api.expect(sandbox(network=rules))
-    secret = Secret(host="api.test", header="X-Key", value="s3cret")
+    secret = Secret(host="api.test", header="X-Key", value="s3cret", env="KEY")
     assert "s3cret" not in repr(secret)
     with client(api) as crablet:
         made = crablet.sandboxes.create(allowed_hosts=[], secrets=[secret])
     assert api.requests[0].json["network"] == {
         "allowedHosts": [],
-        "secrets": [{"host": "api.test", "header": "X-Key", "value": "s3cret"}],
+        "secrets": [{**rule, "value": "s3cret"}],
     }
-    assert made.info.network == NetworkRules([], [SecretRule("api.test", "X-Key")])
+    assert made.info.network == NetworkRules([], [SecretRule("api.test", "X-Key", "KEY")])
 
 
 def test_goes_through_all_pages(api: Api) -> None:

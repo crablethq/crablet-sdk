@@ -140,6 +140,9 @@ type Secret struct {
 	Host   string `json:"host"`
 	Header string `json:"header"`
 	Value  string `json:"value"`
+	// Env is the environment variable that programs look for, such as GH_TOKEN.
+	// In the sandbox it holds a placeholder, not the value.
+	Env string `json:"env,omitempty"`
 }
 
 // String leaves out the value.
@@ -161,6 +164,9 @@ type NetworkRules struct {
 type SecretRule struct {
 	Host   string `json:"host"`
 	Header string `json:"header"`
+	// Env is the environment variable that holds a placeholder for it. Empty if
+	// it has none.
+	Env string `json:"env"`
 }
 
 // SnapshotStatus is whether sandboxes can start from a snapshot.

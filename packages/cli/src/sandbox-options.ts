@@ -94,7 +94,9 @@ export const SANDBOX_HELP = `
 Secrets:
   --secret api.github.com=GITHUB_TOKEN           sends "Authorization: Bearer <token>"
   --secret github.com=GITHUB_TOKEN               signs in git clone over https
-  --secret api.example.com:X-Api-Key=MY_KEY      sends the variable as that header`
+  --secret api.example.com:X-Api-Key=MY_KEY      sends the variable as that header
+The sandbox has a variable with the same name, which holds a placeholder. Not
+for github.com, because Git doesn't look for one.`
 
 /**
  * Checks everything that can be checked here. `snapshotId` is what was typed,

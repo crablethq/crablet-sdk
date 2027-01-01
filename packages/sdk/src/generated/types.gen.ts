@@ -83,6 +83,10 @@ export type Network = {
          * The header's value. It is never returned.
          */
         value: string;
+        /**
+         * The environment variable that programs in the sandbox look for. Commands and the terminal start with it, but it holds the placeholder `crablet-adds-the-real-value`, not the value.
+         */
+        env?: string | null;
     }>;
 };
 
@@ -107,6 +111,10 @@ export type NetworkChange = {
          * The header's value. Leave it out to keep the one that the sandbox has for this host and header.
          */
         value?: string;
+        /**
+         * The environment variable that programs in the sandbox look for. Commands and the terminal start with it, but it holds the placeholder `crablet-adds-the-real-value`, not the value. Left out without a `value` too, it stays as it is. `null` takes it away.
+         */
+        env?: string | null;
     }>;
 };
 
@@ -124,6 +132,10 @@ export type NetworkRules = {
     secrets: Array<{
         host: string;
         header: string;
+        /**
+         * The environment variable that holds a placeholder for it, if it has one.
+         */
+        env?: string;
     }>;
 };
 
