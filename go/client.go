@@ -22,6 +22,10 @@ import (
 	"time"
 )
 
+// Never is the IdleTimeout of a sandbox that doesn't pause when nobody uses it.
+// On the Free plan, it still pauses after 24 hours.
+const Never time.Duration = -1
+
 // ClientOptions changes how a [Client] talks to the API.
 type ClientOptions struct {
 	// APIKey is a workspace API key. Default: the environment variable
@@ -119,10 +123,11 @@ type CreateSandboxOptions struct {
 	// programs that refuse to run as root. Default: [UserRoot]. Not together with
 	// SnapshotID, which keeps the user it was taken with, and not for [ImageCI].
 	User User
-	// IdleTimeout is how long nobody uses it before it pauses, from a minute to an
-	// hour. Using it again resumes it. Default: 10 minutes. Not for [ImageCI].
+	// IdleTimeout is how long nobody uses it before it pauses, from a minute to a
+	// day, or [Never]. Using it again resumes it. Default: 10 minutes. Not for
+	// [ImageCI].
 	IdleTimeout time.Duration
-	// Timeout deletes it after this long instead, at most an hour. Not together
+	// Timeout deletes it after this long instead, at most a day. Not together
 	// with IdleTimeout. Like every duration, it counts in whole seconds.
 	Timeout time.Duration
 	// Name is for telling sandboxes apart. It doesn't have to be unique.

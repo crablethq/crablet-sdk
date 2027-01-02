@@ -277,6 +277,8 @@ describe("run", () => {
       { status: "running", input: { image: "base", size: "small" } },
       { status: "stopped", input: { idleTimeoutSeconds: 300 } },
     ])
+    await crablet(["run", "--idle-timeout", "never", "true"])
+    expect(api.sandboxes[2]?.input.idleTimeoutSeconds).toBe(0)
     for (const { input } of api.sandboxes)
       expect(input).not.toHaveProperty("timeoutSeconds")
   })
@@ -1500,6 +1502,8 @@ test("list and get show sandboxes with and without a deadline", async () => {
   expect(list).toMatch(/now +-\n.* now +in 5m\n$/)
   const { stdout: get } = await crablet(["get", id])
   expect(get).toMatch(/^Pauses: +after 10m without use$/m)
+  const never = api.add({ idleTimeoutSeconds: 0 })
+  expect((await crablet(["get", never.id])).stdout).toMatch(/^Pauses: +never$/m)
 })
 
 test("fork copies a sandbox, and prints the copies' IDs", async () => {

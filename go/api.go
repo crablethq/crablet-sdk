@@ -225,6 +225,9 @@ func seconds(d time.Duration) *int {
 	if d == 0 {
 		return nil
 	}
+	if d == Never {
+		return new(int)
+	}
 	n := int(d / time.Second)
 	if rest := d % time.Second; rest > 0 {
 		n++

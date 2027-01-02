@@ -365,3 +365,13 @@ func TestNoExitCodeIsntSuccess(t *testing.T) {
 		t.Errorf("got %+v", info)
 	}
 }
+
+func TestNeverPauses(t *testing.T) {
+	client, api := serve(t, nil, sandbox("running"))
+	if _, err := client.Sandboxes.Create(t.Context(), &crablet.CreateSandboxOptions{IdleTimeout: crablet.Never}); err != nil {
+		t.Fatal(err)
+	}
+	if got := api.seen()[0].body; got != `{"image":"base","size":"small","idleTimeoutSeconds":0}` {
+		t.Errorf("sent %s", got)
+	}
+}

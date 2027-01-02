@@ -73,9 +73,9 @@ class Sandboxes:
             and only the ``base`` image has it. Default: ``root``. A sandbox from a
             snapshot has the snapshot's user.
         :param idle_timeout_seconds: How long nobody uses it before it pauses, from
-            60 to 3600. Using it again resumes it. Default: 600. Not for the ``ci``
-            image.
-        :param timeout_seconds: Deletes it after this long instead, from 1 to 3600.
+            60 to 86400, or 0 to never pause. Using it again resumes it. Default:
+            600. Not for the ``ci`` image.
+        :param timeout_seconds: Deletes it after this long instead, from 1 to 86400.
             Not together with ``idle_timeout_seconds``.
         :param name: For telling sandboxes apart. It doesn't have to be unique.
         :param allowed_hosts: The only hosts it can reach, besides the ones with a

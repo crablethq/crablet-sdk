@@ -240,10 +240,10 @@ type ForkOptions struct {
 	Count int
 	// Name is the name of every copy. Default: the sandbox's.
 	Name string
-	// IdleTimeout is how long nobody uses a copy before it pauses. Without this and
+	// IdleTimeout is how long nobody uses a copy before it pauses, or [Never]. Without this and
 	// Timeout, the copies have what the sandbox has.
 	IdleTimeout time.Duration
-	// Timeout deletes each copy this long from now instead, at most an hour.
+	// Timeout deletes each copy this long from now instead, at most a day.
 	Timeout time.Duration
 }
 
@@ -280,10 +280,10 @@ func (s *Sandbox) Pause(ctx context.Context) error {
 
 // ResumeOptions are the options of [Sandbox.Resume].
 type ResumeOptions struct {
-	// IdleTimeout is how long nobody uses it before it pauses. Without this and
+	// IdleTimeout is how long nobody uses it before it pauses, or [Never]. Without this and
 	// Timeout, it keeps what it had.
 	IdleTimeout time.Duration
-	// Timeout deletes it this long from now instead, at most an hour.
+	// Timeout deletes it this long from now instead, at most a day.
 	Timeout time.Duration
 	// Restart starts it with its files only, even if its processes could go on.
 	Restart bool

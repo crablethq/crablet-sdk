@@ -89,6 +89,7 @@ export function ending(info: {
   idleTimeoutSeconds: number | null
 }): string {
   if (info.expiresAt) return `is deleted ${fromNow(info.expiresAt)}`
+  if (info.idleTimeoutSeconds === 0) return "never pauses when idle"
   return info.idleTimeoutSeconds
     ? `pauses after ${span(info.idleTimeoutSeconds * 1000)} without use`
     : "has no deadline"

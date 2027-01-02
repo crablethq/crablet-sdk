@@ -36,11 +36,11 @@ export function addTimeoutOptions(command: Command): Command {
   return command
     .option(
       "--idle-timeout <duration>",
-      "pause it after this long without use, 1m to 1h"
+      "pause it after this long without use, 1m to 24h, or never"
     )
     .option(
       "--timeout <duration>",
-      "delete it after this long, used or not, at most 1h"
+      "delete it after this long, used or not, at most 24h"
     )
 }
 
@@ -53,7 +53,10 @@ export function toTimeouts(options: {
     throw new CliError("--timeout and --idle-timeout don't go together")
   return {
     ...(timeout && { timeoutSeconds: parseDuration(timeout) }),
-    ...(idleTimeout && { idleTimeoutSeconds: parseDuration(idleTimeout) }),
+    ...(idleTimeout && {
+      idleTimeoutSeconds:
+        idleTimeout === "never" ? 0 : parseDuration(idleTimeout),
+    }),
   }
 }
 

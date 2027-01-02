@@ -356,13 +356,13 @@ paths:
               properties:
                 idleTimeoutSeconds:
                   type: integer
-                  minimum: 60
-                  maximum: 3600
-                  description: Pause it after this long without use, and give it no deadline.
+                  minimum: 0
+                  maximum: 86400
+                  description: Pause it after this long without use, and give it no deadline. At least 60, or `0` to never pause.
                 timeoutSeconds:
                   type: integer
                   minimum: 1
-                  maximum: 3600
+                  maximum: 86400
                   description: Delete it this long from now, and don't pause it when idle.
                 restart:
                   type: boolean
@@ -477,13 +477,13 @@ paths:
                   description: The name of every copy. Left out, they have the sandbox's.
                 idleTimeoutSeconds:
                   type: integer
-                  minimum: 60
-                  maximum: 3600
-                  description: How long nobody uses a copy before it pauses. Without either timeout, the copies have the sandbox's.
+                  minimum: 0
+                  maximum: 86400
+                  description: How long nobody uses a copy before it pauses. Without either timeout, the copies have the sandbox's. At least 60, or `0` to never pause.
                 timeoutSeconds:
                   type: integer
                   minimum: 1
-                  maximum: 3600
+                  maximum: 86400
                   description: Deletes each copy this long from now, instead of pausing it. Not together with `idleTimeoutSeconds`.
             example:
               count: 3
@@ -1725,13 +1725,13 @@ components:
           description: "Who runs your commands, terminal and SSH connections, and owns your files: `root` by default, or `ubuntu`, which has `sudo`. Not together with `snapshotId`, which keeps the user it was taken with. The `ci` image only has `root`. See [Users](/guides/sandboxes#users)."
         idleTimeoutSeconds:
           type: integer
-          minimum: 60
-          maximum: 3600
-          description: How long nobody uses the sandbox before it pauses, 600 by default. See [Pausing when idle](/guides/sandboxes#pausing-when-idle). Not for the `ci` image.
+          minimum: 0
+          maximum: 86400
+          description: How long nobody uses the sandbox before it pauses, 600 by default. See [Pausing when idle](/guides/sandboxes#pausing-when-idle). Not for the `ci` image. At least 60, or `0` to never pause.
         timeoutSeconds:
           type: integer
           minimum: 1
-          maximum: 3600
+          maximum: 86400
           description: "Gives the sandbox a deadline: it is deleted this long after its creation, and doesn't pause when idle. Not together with `idleTimeoutSeconds`. The `ci` image always has one, 600 by default."
         name:
           type:
@@ -1768,13 +1768,13 @@ components:
           description: Only while it is `paused`. Its disk can't get smaller than it was when it paused, because its files may not fit then. More than 4 vCPU or 8 GiB needs Pro or Scale.
         idleTimeoutSeconds:
           type: integer
-          minimum: 60
-          maximum: 3600
-          description: Pause it after this long without use, and give it no deadline.
+          minimum: 0
+          maximum: 86400
+          description: Pause it after this long without use, and give it no deadline. At least 60, or `0` to never pause.
         timeoutSeconds:
           type: integer
           minimum: 1
-          maximum: 3600
+          maximum: 86400
           description: Delete it this long from now, or from when it resumes, and don't pause it when idle. Not together with `idleTimeoutSeconds`.
         network:
           anyOf:
@@ -1986,12 +1986,12 @@ components:
           type:
             - integer
             - "null"
-          description: How long it may live, from its creation or its last resume. `null` if it pauses when idle.
+          description: How long it may live, from its creation or its last resume. `null` if it has no deadline.
         idleTimeoutSeconds:
           type:
             - integer
             - "null"
-          description: How long nobody uses it before it pauses. `null` if it has a deadline.
+          description: How long nobody uses it before it pauses. `0` if it never does, and `null` if it has a deadline.
         createdAt:
           type: string
           format: date-time

@@ -42,7 +42,7 @@ crablet run --upload . --gitignore "npm ci && npm test"
 crablet run -i -- python3 - < script.py
 ```
 
-`run` makes a sandbox, shows the output live, deletes the sandbox and ends with the command's exit code. `--upload` copies a folder to `/workspace` first. It has 10 minutes, or what you say with `--timeout`, up to an hour. With `--idle-timeout 10m`, it has as long as the command runs, up to 24 hours on Free.
+`run` makes a sandbox, shows the output live, deletes the sandbox and ends with the command's exit code. `--upload` copies a folder to `/workspace` first. It has 10 minutes, or what you say with `--timeout`, up to 24 hours. With `--idle-timeout 10m`, it has as long as the command runs, up to 24 hours on Free.
 
 One argument is a line of shell. Several are a program and its arguments, passed on exactly as they are. Everything behind the first word of the command belongs to the command, so put Crablet's options before it.
 
@@ -63,7 +63,7 @@ You are root in it. With `--user ubuntu`, you are the user `ubuntu`, who has `su
 
 A sandbox goes by its name, its ID or how the ID starts, such as `sbx_7f3a`. If two live sandboxes fit, the command stops and lists their IDs. In a script, use the whole ID, which `create` prints: names don't have to be unique, and a sandbox that stopped only goes by its whole ID.
 
-After 10 minutes without use, the sandbox pauses: it is kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it, and its programs go on where they were. Running commands and an open shell count as use, but a server that nobody visits doesn't. Change the 10 minutes with `--idle-timeout`, or have it deleted at a set time with `--timeout`.
+After 10 minutes without use, the sandbox pauses: it is kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it, and its programs go on where they were. Running commands and an open shell count as use, but a server that nobody visits doesn't. Change the 10 minutes with `--idle-timeout`, which can also be `never`, or have it deleted at a set time with `--timeout`.
 
 `shell` opens an interactive shell. It keeps running when you leave with Ctrl-], and `exit` ends it.
 

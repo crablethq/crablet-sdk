@@ -170,10 +170,10 @@ class AsyncSandboxRef:
         :param count: How many copies, from 1 to 10.
         :param name: The name of every copy. Default: the sandbox's.
         :param idle_timeout_seconds: How long nobody uses a copy before it pauses,
-            from 60 to 3600. Without this and ``timeout_seconds``, the copies have
-            what the sandbox has.
+            from 60 to 86400, or 0 to never pause. Without this and
+            ``timeout_seconds``, the copies have what the sandbox has.
         :param timeout_seconds: Deletes each copy this long from now instead, from
-            1 to 3600.
+            1 to 86400.
         """
         answer = await self._http.json(
             "POST",
@@ -205,9 +205,10 @@ class AsyncSandboxRef:
         it does this too, so call it to have it ready, or to change its timeout.
 
         :param idle_timeout_seconds: How long nobody uses it before it pauses, from
-            60 to 3600. Without this and ``timeout_seconds``, it keeps what it had.
+            60 to 86400, or 0 to never pause. Without this and ``timeout_seconds``,
+            it keeps what it had.
         :param timeout_seconds: Deletes it this long from now instead, from 1 to
-            3600.
+            86400.
         :param restart: Starts it with its files only, even if its processes could
             go on.
         """

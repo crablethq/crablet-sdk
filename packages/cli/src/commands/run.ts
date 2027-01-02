@@ -91,7 +91,7 @@ async function run(words: string[], options: RunOptions) {
   const command = toCommand(words)
   const create = toCreateOptions(options, process.env)
   // It is thrown away, so it gets an end even when we can't delete it.
-  if (!options.keep && !create.idleTimeoutSeconds)
+  if (!options.keep && create.idleTimeoutSeconds === undefined)
     create.timeoutSeconds ??= RUN_TIMEOUT_SECONDS
   if (options.env) parseEnv(options.env, process.env)
   if (options.gitignore && !options.upload)

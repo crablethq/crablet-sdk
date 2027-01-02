@@ -92,7 +92,7 @@ async function get(id: string, { json }: Json) {
         ? { Ended: `${fromNow(info.stoppedAt)} (${info.stoppedAt})` }
         : info.expiresAt
           ? { Ends: `${fromNow(info.expiresAt)} (${info.expiresAt})` }
-          : { Pauses: ending(info).replace("pauses ", "") }),
+          : { Pauses: ending(info).replace(/ pauses when idle|pauses /, "") }),
       Kept:
         info.kept && (info.kept === "memory" ? "files and memory" : "files"),
       "Allowed hosts": network?.allowedHosts

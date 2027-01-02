@@ -84,9 +84,10 @@ class SandboxInfo:
     #: You can use it while it is ``running`` or ``paused``. Using a paused one
     #: resumes it.
     status: SandboxStatus
-    #: How long it may live. None if it pauses when idle.
+    #: How long it may live. None if it has no deadline.
     timeout_seconds: int | None
-    #: How long nobody uses it before it pauses. None if it has a deadline.
+    #: How long nobody uses it before it pauses. 0 if it
+    #: never does, None if it has a deadline.
     idle_timeout_seconds: int | None
     created_at: datetime
     #: When it is deleted with its files. None while it runs without a deadline.

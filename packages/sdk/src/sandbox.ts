@@ -50,11 +50,11 @@ export interface SnapshotOptions extends RequestOptions {
 
 export interface ResumeOptions extends RequestOptions {
   /**
-   * How long nobody uses it before it pauses, from 60 to 3600. Without this
-   * and `timeoutSeconds`, it keeps what it had.
+   * How long nobody uses it before it pauses, from 60 to 86400, or 0 to
+   * never pause. Without this and `timeoutSeconds`, it keeps what it had.
    */
   idleTimeoutSeconds?: number
-  /** Deletes it this long from now instead, from 1 to 3600. */
+  /** Deletes it this long from now instead, from 1 to 86400. */
   timeoutSeconds?: number
   /** Starts it with its files only, even if its processes could go on. */
   restart?: boolean
@@ -66,11 +66,12 @@ export interface ForkOptions extends RequestOptions {
   /** The name of every copy. Default: the sandbox's. */
   name?: string
   /**
-   * How long nobody uses a copy before it pauses, from 60 to 3600. Without this
-   * and `timeoutSeconds`, the copies have what the sandbox has.
+   * How long nobody uses a copy before it pauses, from 60 to 86400, or 0
+   * to never pause. Without this and `timeoutSeconds`, the copies have what the
+   * sandbox has.
    */
   idleTimeoutSeconds?: number
-  /** Deletes each copy this long from now instead, from 1 to 3600. */
+  /** Deletes each copy this long from now instead, from 1 to 86400. */
   timeoutSeconds?: number
 }
 

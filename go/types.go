@@ -85,10 +85,10 @@ type SandboxInfo struct {
 	Size        Size   `json:"size"`
 	User        User   `json:"user"`
 	Status      Status `json:"status"`
-	// TimeoutSeconds is how long it may live. 0 if it pauses when idle.
+	// TimeoutSeconds is how long it may live. 0 if it has no deadline.
 	TimeoutSeconds int `json:"timeoutSeconds"`
-	// IdleTimeoutSeconds is how long nobody uses it before it pauses. 0 if it has
-	// a deadline.
+	// IdleTimeoutSeconds is how long nobody uses it before it pauses. 0 if it
+	// never does or has a deadline.
 	IdleTimeoutSeconds int       `json:"idleTimeoutSeconds"`
 	CreatedAt          time.Time `json:"createdAt"`
 	// ExpiresAt is when it is deleted with its files. Zero while it runs without a

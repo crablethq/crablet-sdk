@@ -26,7 +26,7 @@ export type CreateSandbox = {
      */
     user?: 'root' | 'ubuntu';
     /**
-     * How long nobody uses the sandbox before it pauses, 600 by default. See [Pausing when idle](/guides/sandboxes#pausing-when-idle). Not for the `ci` image.
+     * How long nobody uses the sandbox before it pauses, 600 by default. See [Pausing when idle](/guides/sandboxes#pausing-when-idle). Not for the `ci` image. At least 60, or `0` to never pause.
      */
     idleTimeoutSeconds?: number;
     /**
@@ -53,7 +53,7 @@ export type UpdateSandbox = {
      */
     size?: 'small' | 'medium' | 'large' | string;
     /**
-     * Pause it after this long without use, and give it no deadline.
+     * Pause it after this long without use, and give it no deadline. At least 60, or `0` to never pause.
      */
     idleTimeoutSeconds?: number;
     /**
@@ -173,11 +173,11 @@ export type Sandbox = {
      */
     status: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopping' | 'stopped';
     /**
-     * How long it may live, from its creation or its last resume. `null` if it pauses when idle.
+     * How long it may live, from its creation or its last resume. `null` if it has no deadline.
      */
     timeoutSeconds: number | null;
     /**
-     * How long nobody uses it before it pauses. `null` if it has a deadline.
+     * How long nobody uses it before it pauses. `0` if it never does, and `null` if it has a deadline.
      */
     idleTimeoutSeconds: number | null;
     /**
@@ -959,7 +959,7 @@ export type ResumeSandboxData = {
      */
     body?: {
         /**
-         * Pause it after this long without use, and give it no deadline.
+         * Pause it after this long without use, and give it no deadline. At least 60, or `0` to never pause.
          */
         idleTimeoutSeconds?: number;
         /**
@@ -1046,7 +1046,7 @@ export type ForkSandboxData = {
          */
         name?: string | null;
         /**
-         * How long nobody uses a copy before it pauses. Without either timeout, the copies have the sandbox's.
+         * How long nobody uses a copy before it pauses. Without either timeout, the copies have the sandbox's. At least 60, or `0` to never pause.
          */
         idleTimeoutSeconds?: number;
         /**

@@ -38,12 +38,12 @@ export interface CreateSandboxOptions extends RequestOptions {
    */
   user?: SandboxUser
   /**
-   * How long nobody uses it before it pauses, from 60 to 3600. Using it again
-   * resumes it. Default: 600. Not for the `ci` image.
+   * How long nobody uses it before it pauses, from 60 to 86400, or 0 to
+   * never pause. Using it again resumes it. Default: 600. Not for the `ci` image.
    */
   idleTimeoutSeconds?: number
   /**
-   * Deletes it after this long instead, from 1 to 3600. Not together with
+   * Deletes it after this long instead, from 1 to 86400. Not together with
    * `idleTimeoutSeconds`.
    */
   timeoutSeconds?: number

@@ -40,7 +40,7 @@ async function whyLost(sandbox: SandboxRef): Promise<CliError> {
   if (stopReason === "expired")
     return new CliError(
       "The sandbox reached its timeout before the command ended",
-      "Give it more time with --timeout, up to 1h, or use --idle-timeout, which doesn't cut off a running command."
+      "Give it more time with --timeout, up to 24h, or use --idle-timeout, which doesn't cut off a running command."
     )
   return new CliError(
     `The command was cut off, and nobody saw it end. The sandbox is ${status}.`
