@@ -18,9 +18,9 @@ export type CreateSandbox = {
      */
     repo?: string | null;
     /**
-     * How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. With `repo`, it is the smallest size that the repository was set up with, or `small`. `large` needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes).
+     * How much vCPU, memory and disk it gets: a name, or your own numbers, such as `2cpu-6g`. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose another. With `repo`, it is the smallest size that the repository was set up with, or `small`. More than 4 vCPU or 8 GiB needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes).
      */
-    size?: 'small' | 'medium' | 'large';
+    size?: 'small' | 'medium' | 'large' | string;
     /**
      * Who runs your commands, terminal and SSH connections, and owns your files: `root` by default, or `ubuntu`, which has `sudo`. Not together with `snapshotId`, which keeps the user it was taken with. The `ci` image only has `root`. See [Users](/guides/sandboxes#users).
      */
@@ -49,9 +49,9 @@ export type UpdateSandbox = {
      */
     name?: string | null;
     /**
-     * Only while it is `paused`. Not smaller than it was when it paused, because its files may not fit then. `large` needs Pro or Scale.
+     * Only while it is `paused`. Its disk can't get smaller than it was when it paused, because its files may not fit then. More than 4 vCPU or 8 GiB needs Pro or Scale.
      */
-    size?: 'small' | 'medium' | 'large';
+    size?: 'small' | 'medium' | 'large' | string;
     /**
      * Pause it after this long without use, and give it no deadline.
      */
@@ -161,9 +161,9 @@ export type Sandbox = {
      */
     image: 'base' | 'ci' | 'custom';
     /**
-     * How much vCPU, memory and disk it has.
+     * How much vCPU, memory and disk it has. A custom size that has the same as a named one gets its name: `2cpu-4g` is `small`.
      */
-    size: 'small' | 'medium' | 'large';
+    size: 'small' | 'medium' | 'large' | string;
     /**
      * Who runs your commands in it.
      */
@@ -278,9 +278,9 @@ export type Snapshot = {
      */
     image: 'base' | 'custom';
     /**
-     * The smallest size a sandbox from it can have. Known once it is `ready`.
+     * The size that a sandbox from it has, unless you choose another. That needs a disk at least as large. Known once it is `ready`.
      */
-    size: 'small' | 'medium' | 'large';
+    size: 'small' | 'medium' | 'large' | string;
     /**
      * The user that a sandbox from it has.
      */

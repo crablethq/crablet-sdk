@@ -18,10 +18,11 @@ const (
 	ImageCustom Image = "custom"
 )
 
-// Size is how much vCPU, memory and disk a sandbox has.
+// Size is how much vCPU, memory and disk a sandbox has: one of the constants, or
+// your own vCPU and GiB of memory, such as Size("2cpu-6g").
 type Size string
 
-// The sizes: 2, 4 and 8 vCPU.
+// The sizes with a name: 2, 4 and 8 vCPU.
 const (
 	SizeSmall  Size = "small"
 	SizeMedium Size = "medium"

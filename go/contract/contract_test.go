@@ -95,22 +95,33 @@ func validate(pointer string, value []byte) error {
 }
 
 func nullable(schema object) bool {
+	if options, ok := schema["anyOf"].([]any); ok {
+		return slices.ContainsFunc(options, func(option any) bool { return nullable(option.(object)) })
+	}
 	types, _ := schema["type"].([]any)
-	return slices.Contains(types, any("null"))
+	return schema["type"] == "null" || slices.Contains(types, any("null"))
+}
+
+// enum gives the values that have a name. A size can also be a custom one, so
+// its names are the first of what it can be.
+func enum(schema object) []any {
+	schema = resolve(schema)
+	if options, ok := schema["anyOf"].([]any); ok {
+		return enum(options[0].(object))
+	}
+	values, _ := schema["enum"].([]any)
+	return values
 }
 
 // sample makes a value that a schema allows, with every field: all of them
 // null that can be, or none.
 func sample(schema object, nulls bool) any {
 	schema = resolve(schema)
-	if options, ok := schema["anyOf"].([]any); ok {
-		if nulls {
-			return nil
-		}
-		return sample(options[0].(object), nulls)
-	}
 	if nulls && nullable(schema) {
 		return nil
+	}
+	if options, ok := schema["anyOf"].([]any); ok {
+		return sample(options[0].(object), nulls)
 	}
 	if values, ok := schema["enum"].([]any); ok {
 		return values[0]
@@ -556,8 +567,7 @@ func TestEveryValueHasAConstant(t *testing.T) {
 		}
 	}
 	for name, pointer := range described {
-		values, _ := at(pointer)["enum"].([]any)
-		same(t, name, found[name], values)
+		same(t, name, found[name], enum(at(pointer)))
 		delete(found, name)
 	}
 	// A stream's events, which the description only has in words.

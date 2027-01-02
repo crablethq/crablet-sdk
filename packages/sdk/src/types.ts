@@ -14,15 +14,17 @@ export type {
 } from "./generated/types.gen.ts"
 
 /** A sandbox as the API describes it. */
-export type SandboxInfo = api.Sandbox
+export type SandboxInfo = Omit<api.Sandbox, "size"> & { size: SandboxSize }
 export type SandboxStatus = SandboxInfo["status"]
-export type SandboxSize = SandboxInfo["size"]
+/** A name, or your own numbers, such as `2cpu-6g`. */
+export type SandboxSize =
+  "small" | "medium" | "large" | `${number}cpu-${number}g`
 /** What a sandbox can start with. */
 export type SandboxImage = NonNullable<api.CreateSandbox["image"]>
 export type SandboxUser = SandboxInfo["user"]
 
 /** A snapshot as the API describes it. */
-export type SnapshotInfo = api.Snapshot
+export type SnapshotInfo = Omit<api.Snapshot, "size"> & { size: SandboxSize }
 
 /** A detached command as the API describes it, with its recent output. */
 export type CommandInfo = api.Command

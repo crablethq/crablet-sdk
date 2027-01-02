@@ -65,7 +65,8 @@ class AsyncSandboxes:
             clones it and runs its ``.crablet/setup.sh`` and ``.crablet/start.sh``:
             wait for the one with the ID ``sandbox.info.repo.setup_exec_id``. Not
             together with ``snapshot_id``, and not for the ``ci`` image.
-        :param size: Default: ``small``, or the snapshot's size, or the smallest one
+        :param size: ``small``, ``medium``, ``large`` or such as ``2cpu-6g``, with 2
+            vCPU and 6 GiB. Default: ``small``, or the snapshot's size, or the smallest one
             that the repository was set up with.
         :param user: Who runs its commands and owns its files. ``ubuntu`` has sudo,
             and only the ``base`` image has it. Default: ``root``. A sandbox from a

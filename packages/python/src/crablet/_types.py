@@ -13,7 +13,9 @@ from typing import Any, Literal, TypeVar, Union
 
 SandboxImage = Literal["base", "ci"]
 SnapshotStatus = Literal["building", "ready", "failed"]
-SandboxSize = Literal["small", "medium", "large"]
+#: ``small``, ``medium``, ``large`` or your own vCPU and GiB of memory, such as
+#: ``2cpu-6g``.
+SandboxSize = str
 SandboxUser = Literal["root", "ubuntu"]
 SandboxStatus = Literal[
     "creating", "running", "pausing", "paused", "resuming", "stopping", "stopped"

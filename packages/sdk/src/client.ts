@@ -26,7 +26,8 @@ export interface CreateSandboxOptions extends RequestOptions {
    */
   repo?: string
   /**
-   * Default: `small`, or the snapshot's size, or the smallest one that the
+   * `small`, `medium`, `large` or your own vCPU and GiB of memory, such as
+   * `2cpu-6g`. Default: `small`, or the snapshot's size, or the smallest one that the
    * repository was set up with.
    */
   size?: SandboxSize

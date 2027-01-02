@@ -345,7 +345,7 @@ paths:
       tags:
         - Sandboxes
       summary: Resume a sandbox
-      description: Starts a paused sandbox again, with the same ID, network rules and secrets. `kept` says whether its processes went on (`memory`) or have to be started again (`files`). Using the sandbox does this too, so you need it only to have the sandbox ready, or to change its timeout. If it fails, the sandbox stays paused. Resuming a running sandbox changes nothing.
+      description: Starts a paused sandbox again, with the same ID, network rules and secrets. It gets [the workspace's secrets](https://docs.crablet.dev/guides/network#add-a-secret-for-every-new-sandbox) as they are now. `kept` says whether its processes went on (`memory`) or have to be started again (`files`). Using the sandbox does this too, so you need it only to have the sandbox ready, or to change its timeout. If it fails, the sandbox stays paused. Resuming a running sandbox changes nothing.
       requestBody:
         required: false
         content:
@@ -1533,7 +1533,7 @@ components:
           example:
             error:
               code: invalid_request
-              message: "size must be one of: small, medium, large"
+              message: "size must be one of: small, medium, large, or a custom size such as 2cpu-6g, with 2, 4, 6, or 8 vCPU and 1 to 8 GiB of memory for each vCPU, up to 24 GiB"
     Unauthorized:
       description: There is no API key, or it isn't valid.
       content:
@@ -1706,12 +1706,17 @@ components:
           examples:
             - https://github.com/acme/app
         size:
-          type: string
-          enum:
-            - small
-            - medium
-            - large
-          description: How much vCPU, memory and disk it gets. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose a larger one. With `repo`, it is the smallest size that the repository was set up with, or `small`. `large` needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes).
+          anyOf:
+            - type: string
+              enum:
+                - small
+                - medium
+                - large
+            - type: string
+              pattern: ^(2|4|6|8)cpu-[1-9][0-9]?g$
+              examples:
+                - 2cpu-6g
+          description: "How much vCPU, memory and disk it gets: a name, or your own numbers, such as `2cpu-6g`. Required with `image`. With `snapshotId`, it is the snapshot's size unless you choose another. With `repo`, it is the smallest size that the repository was set up with, or `small`. More than 4 vCPU or 8 GiB needs Pro or Scale. See [Sizes](/guides/sandboxes#sizes)."
         user:
           type: string
           enum:
@@ -1750,12 +1755,17 @@ components:
           maxLength: 100
           description: "`null` takes its name away."
         size:
-          type: string
-          enum:
-            - small
-            - medium
-            - large
-          description: Only while it is `paused`. Not smaller than it was when it paused, because its files may not fit then. `large` needs Pro or Scale.
+          anyOf:
+            - type: string
+              enum:
+                - small
+                - medium
+                - large
+            - type: string
+              pattern: ^(2|4|6|8)cpu-[1-9][0-9]?g$
+              examples:
+                - 2cpu-6g
+          description: Only while it is `paused`. Its disk can't get smaller than it was when it paused, because its files may not fit then. More than 4 vCPU or 8 GiB needs Pro or Scale.
         idleTimeoutSeconds:
           type: integer
           minimum: 60
@@ -1944,12 +1954,17 @@ components:
             - custom
           description: What it started with. `custom` is a snapshot of a Docker image.
         size:
-          type: string
-          enum:
-            - small
-            - medium
-            - large
-          description: How much vCPU, memory and disk it has.
+          anyOf:
+            - type: string
+              enum:
+                - small
+                - medium
+                - large
+            - type: string
+              pattern: ^(2|4|6|8)cpu-[1-9][0-9]?g$
+              examples:
+                - 2cpu-6g
+          description: "How much vCPU, memory and disk it has. A custom size that has the same as a named one gets its name: `2cpu-4g` is `small`."
         user:
           type: string
           enum:
@@ -2146,12 +2161,17 @@ components:
             - custom
           description: The image of the sandbox it was taken of, or `custom` for a Docker image.
         size:
-          type: string
-          enum:
-            - small
-            - medium
-            - large
-          description: The smallest size a sandbox from it can have. Known once it is `ready`.
+          anyOf:
+            - type: string
+              enum:
+                - small
+                - medium
+                - large
+            - type: string
+              pattern: ^(2|4|6|8)cpu-[1-9][0-9]?g$
+              examples:
+                - 2cpu-6g
+          description: The size that a sandbox from it has, unless you choose another. That needs a disk at least as large. Known once it is `ready`.
         user:
           type: string
           enum:

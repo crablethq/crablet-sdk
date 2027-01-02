@@ -1,16 +1,25 @@
 // The options that describe a new sandbox, shared by `create` and `run`.
 
-import type { Crablet, CreateSandboxOptions } from "@crablethq/sdk"
-import { Option, type Command } from "commander"
+import type { Crablet, CreateSandboxOptions, SandboxSize } from "@crablethq/sdk"
+import { InvalidArgumentError, Option, type Command } from "commander"
 
 import { CliError } from "./errors.ts"
 import { parseDuration, parseSecret, type Env } from "./parse.ts"
 
 export const collect = (value: string, all: string[] = []) => [...all, value]
 
+/** Which numbers go together is for the API to say. */
+function parseSize(value: string): SandboxSize {
+  if (!/^(small|medium|large|\d+cpu-\d+g)$/.test(value))
+    throw new InvalidArgumentError(
+      "Use small, medium, large or your own numbers, such as 2cpu-6g."
+    )
+  return value as SandboxSize
+}
+
 export interface SandboxOptions {
   image?: "base" | "ci"
-  size?: "small" | "medium" | "large"
+  size?: SandboxSize
   user?: "root" | "ubuntu"
   timeout?: string
   idleTimeout?: string
@@ -58,14 +67,13 @@ export function addSandboxOptions(
     .addOption(
       new Option(
         "--image <image>",
-        "base, or ci with Docker and build tools (default: base)"
+        "base, or ci with the tools of GitHub Actions jobs (default: base)"
       ).choices(["base", "ci"])
     )
-    .addOption(
-      new Option(
-        "--size <size>",
-        "2, 4 or 8 vCPU with 4, 8 or 16 GiB (default: small). large needs Pro"
-      ).choices(["small", "medium", "large"])
+    .option(
+      "--size <size>",
+      "small, medium or large: 2, 4 or 8 vCPU with 4, 8 or 16 GiB. Or your own numbers, such as 2cpu-6g (default: small)",
+      parseSize
     )
     .addOption(
       new Option(
