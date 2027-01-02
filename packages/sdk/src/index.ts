@@ -3,6 +3,7 @@ export {
   type CreateFromImageOptions,
   type CreateSandboxOptions,
   type PageOptions,
+  type SandboxFilter,
   type SandboxOrder,
   type SandboxPage,
   type Sandboxes,

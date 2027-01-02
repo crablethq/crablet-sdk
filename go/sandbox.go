@@ -240,10 +240,13 @@ type ForkOptions struct {
 	Count int
 	// Name is the name of every copy. Default: the sandbox's.
 	Name string
-	// IdleTimeout is how long nobody uses a copy before it pauses, or [Never]. Without this and
-	// Timeout, the copies have what the sandbox has.
+	// Labels are the labels of every copy. Default, if it is nil: the sandbox's.
+	Labels map[string]string
+	// IdleTimeout is how long nobody uses a copy before it pauses, or [Never].
+	// Without this and Timeout, the copies have what the sandbox has. With only one
+	// of them, they have only that one.
 	IdleTimeout time.Duration
-	// Timeout deletes each copy this long from now instead, at most a day.
+	// Timeout deletes each copy this long from now, at most a day.
 	Timeout time.Duration
 }
 
@@ -255,11 +258,12 @@ type ForkOptions struct {
 func (s *Sandbox) Fork(ctx context.Context, opts *ForkOptions) ([]*Sandbox, error) {
 	o := value(opts)
 	input := struct {
-		Count              int    `json:"count,omitempty"`
-		Name               string `json:"name,omitempty"`
-		IdleTimeoutSeconds *int   `json:"idleTimeoutSeconds,omitempty"`
-		TimeoutSeconds     *int   `json:"timeoutSeconds,omitempty"`
-	}{o.Count, o.Name, seconds(o.IdleTimeout), seconds(o.Timeout)}
+		Count              int               `json:"count,omitempty"`
+		Name               string            `json:"name,omitempty"`
+		Labels             map[string]string `json:"labels,omitzero"`
+		IdleTimeoutSeconds *int              `json:"idleTimeoutSeconds,omitempty"`
+		TimeoutSeconds     *int              `json:"timeoutSeconds,omitempty"`
+	}{o.Count, o.Name, o.Labels, seconds(o.IdleTimeout), seconds(o.Timeout)}
 	answer, err := post[struct{ Sandboxes []*SandboxInfo }](ctx, s.api, s.path+"/fork", request{json: input})
 	if err != nil {
 		return nil, err
@@ -280,10 +284,10 @@ func (s *Sandbox) Pause(ctx context.Context) error {
 
 // ResumeOptions are the options of [Sandbox.Resume].
 type ResumeOptions struct {
-	// IdleTimeout is how long nobody uses it before it pauses, or [Never]. Without this and
-	// Timeout, it keeps what it had.
+	// IdleTimeout is how long nobody uses it before it pauses, or [Never]. Without
+	// this and Timeout, it keeps what it had. With only one of them, the other ends.
 	IdleTimeout time.Duration
-	// Timeout deletes it this long from now instead, at most a day.
+	// Timeout deletes it this long from now, at most a day.
 	Timeout time.Duration
 	// Restart starts it with its files only, even if its processes could go on.
 	Restart bool

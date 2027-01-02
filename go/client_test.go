@@ -204,6 +204,32 @@ func TestCreatesAndDeletes(t *testing.T) {
 	}
 }
 
+func TestLabelsVariablesAndBothTimeouts(t *testing.T) {
+	client, api := serve(t, nil,
+		answer(201, `{"id": "sbx_1", "labels": {"team": "web"}, "timeoutSeconds": 900, "idleTimeoutSeconds": 60}`),
+		answer(200, `{"sandboxes": [], "pageSize": 25}`),
+		answer(201, `{"sandboxes": []}`))
+	labels := map[string]string{"team": "web"}
+	made := must[*crablet.Sandbox](t)(client.Sandboxes.Create(t.Context(), &crablet.CreateSandboxOptions{
+		Timeout: 15 * time.Minute, IdleTimeout: time.Minute, Labels: labels, Env: map[string]string{"MODE": "test"},
+	}))
+	if got := made.Info(); got.Labels["team"] != "web" || got.TimeoutSeconds != 900 || got.IdleTimeoutSeconds != 60 {
+		t.Errorf("got %+v", got)
+	}
+	must[*crablet.SandboxPage](t)(client.Sandboxes.List(t.Context(), &crablet.ListSandboxesOptions{
+		Status: []crablet.Status{crablet.StatusRunning, crablet.StatusPaused}, Labels: labels,
+	}))
+	// An empty map takes the labels away.
+	must[[]*crablet.Sandbox](t)(made.Fork(t.Context(), &crablet.ForkOptions{Labels: map[string]string{}}))
+	api.expect(t, "POST /v1/sandboxes", "GET /v1/sandboxes?label=team%3Dweb&status=running&status=paused", "POST /v1/sandboxes/sbx_1/fork")
+	if got := api.seen()[0].body; got != `{"image":"base","size":"small","idleTimeoutSeconds":60,"timeoutSeconds":900,"labels":{"team":"web"},"env":{"MODE":"test"}}` {
+		t.Errorf("sent %s", got)
+	}
+	if got := api.seen()[2].body; got != `{"labels":{}}` {
+		t.Errorf("sent %s", got)
+	}
+}
+
 func TestASandboxByItsIDHasNoInfoYet(t *testing.T) {
 	client, api := serve(t, nil)
 	if info := client.Sandbox("sbx_1").Info(); info != nil {

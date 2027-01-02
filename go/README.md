@@ -229,7 +229,7 @@ _, err = io.WriteString(terminal, "ls\r")
 _, err = io.Copy(os.Stdout, terminal) // until the shell exits
 ```
 
-If the sandbox pauses or stops first, the error is `crablet.ErrSandboxStopped`.
+If the sandbox pauses or stops first, the error is `crablet.ErrSandboxStopped`. With `New`, you get a shell of its own, which ends with the connection. It takes `Cwd` and `Env`, and `terminal.ExitCode()` says how it ended.
 
 To use `ssh` or an editor, install the [`crablet` command](https://docs.crablet.dev/guides/ssh). For your own SSH client, `sandbox.ConnectSSH()` gives a `net.Conn`:
 

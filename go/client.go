@@ -127,11 +127,19 @@ type CreateSandboxOptions struct {
 	// day, or [Never]. Using it again resumes it. Default: 10 minutes. Not for
 	// [ImageCI].
 	IdleTimeout time.Duration
-	// Timeout deletes it after this long instead, at most a day. Not together
-	// with IdleTimeout. Like every duration, it counts in whole seconds.
+	// Timeout deletes it after this long, at most a day. It doesn't pause before
+	// that, unless you also set IdleTimeout. Like every duration, it counts in
+	// whole seconds.
 	Timeout time.Duration
 	// Name is for telling sandboxes apart. It doesn't have to be unique.
 	Name string
+	// Labels are your own names and values, at most 50. [Sandboxes.List] can filter
+	// by them.
+	Labels map[string]string
+	// Env are environment variables of everything that runs in it. Programs in it
+	// can read them, so a token for a host is safer as a [Secret]. The API never
+	// returns them. Forks have them, snapshots don't.
+	Env map[string]string
 	// Network is which hosts it can reach, and which secrets are added to its
 	// requests on their way out. Left out, it can reach the whole Internet.
 	Network *Network
@@ -145,16 +153,18 @@ func (s *Sandboxes) Create(ctx context.Context, opts *CreateSandboxOptions) (*Sa
 		o.Size = cmp.Or(o.Size, SizeSmall)
 	}
 	input := struct {
-		Image              Image    `json:"image,omitempty"`
-		SnapshotID         string   `json:"snapshotId,omitempty"`
-		Repo               string   `json:"repo,omitempty"`
-		Size               Size     `json:"size,omitempty"`
-		User               User     `json:"user,omitempty"`
-		IdleTimeoutSeconds *int     `json:"idleTimeoutSeconds,omitempty"`
-		TimeoutSeconds     *int     `json:"timeoutSeconds,omitempty"`
-		Name               string   `json:"name,omitempty"`
-		Network            *Network `json:"network,omitempty"`
-	}{o.Image, o.SnapshotID, o.Repo, o.Size, o.User, seconds(o.IdleTimeout), seconds(o.Timeout), o.Name, o.Network}
+		Image              Image             `json:"image,omitempty"`
+		SnapshotID         string            `json:"snapshotId,omitempty"`
+		Repo               string            `json:"repo,omitempty"`
+		Size               Size              `json:"size,omitempty"`
+		User               User              `json:"user,omitempty"`
+		IdleTimeoutSeconds *int              `json:"idleTimeoutSeconds,omitempty"`
+		TimeoutSeconds     *int              `json:"timeoutSeconds,omitempty"`
+		Name               string            `json:"name,omitempty"`
+		Labels             map[string]string `json:"labels,omitempty"`
+		Env                map[string]string `json:"env,omitempty"`
+		Network            *Network          `json:"network,omitempty"`
+	}{o.Image, o.SnapshotID, o.Repo, o.Size, o.User, seconds(o.IdleTimeout), seconds(o.Timeout), o.Name, o.Labels, o.Env, o.Network}
 	var info SandboxInfo
 	if err := s.api.json(ctx, http.MethodPost, "/sandboxes", request{json: input}, &info); err != nil {
 		return nil, err
@@ -200,6 +210,10 @@ type ListSandboxesOptions struct {
 	Sort SandboxSort
 	// Order is the direction. Default: [OrderDescending].
 	Order Order
+	// Status leaves only the ones with one of these. Default: all, also stopped ones.
+	Status []Status
+	// Labels leaves only the ones that have all of these.
+	Labels map[string]string
 }
 
 // SandboxPage is one page of sandboxes.
@@ -213,8 +227,8 @@ type SandboxPage struct {
 	LiveLimit int
 }
 
-// List gives one page of sandboxes, stopped ones included, the newest first
-// unless you choose otherwise.
+// List gives one page of sandboxes, the newest first unless you choose otherwise.
+// Stopped ones are included unless Status leaves them out.
 func (s *Sandboxes) List(ctx context.Context, opts *ListSandboxesOptions) (*SandboxPage, error) {
 	o := value(opts)
 	query := pageQuery(o.Page)
@@ -223,6 +237,12 @@ func (s *Sandboxes) List(ctx context.Context, opts *ListSandboxesOptions) (*Sand
 	}
 	if o.Order != "" {
 		query.Set("order", string(o.Order))
+	}
+	for _, status := range o.Status {
+		query.Add("status", string(status))
+	}
+	for key, text := range o.Labels {
+		query.Add("label", key+"="+text)
 	}
 	answer, err := get[sandboxList](ctx, s.api, "/sandboxes", query)
 	if err != nil {
@@ -237,7 +257,7 @@ func (s *Sandboxes) List(ctx context.Context, opts *ListSandboxesOptions) (*Sand
 	}, nil
 }
 
-// All goes through every sandbox, stopped ones included, and gets the pages as
+// All goes through every sandbox that [Sandboxes.List] gives, and gets the pages as
 // you go. An error ends the loop.
 func (s *Sandboxes) All(ctx context.Context, opts *ListSandboxesOptions) iter.Seq2[*Sandbox, error] {
 	o := value(opts)

@@ -30,13 +30,25 @@ export type CreateSandbox = {
      */
     idleTimeoutSeconds?: number;
     /**
-     * Gives the sandbox a deadline: it is deleted this long after its creation, and doesn't pause when idle. Not together with `idleTimeoutSeconds`. The `ci` image always has one, 600 by default.
+     * Gives the sandbox a deadline: it is deleted this long after its creation or its last resume. It doesn't pause when idle then, unless you send `idleTimeoutSeconds` too. The `ci` image always has one, 600 by default.
      */
     timeoutSeconds?: number;
     /**
      * For telling sandboxes apart. It doesn't have to be unique.
      */
     name?: string | null;
+    /**
+     * For finding sandboxes again, with `label` in [List sandboxes](/api-reference/sandboxes/list-sandboxes). Keys have no `=`.
+     */
+    labels?: {
+        [key: string]: string;
+    } | null;
+    /**
+     * Environment variables for every command, terminal and SSH connection, also after a pause. They are never returned. Together at most 64 KiB. A snapshot doesn't keep them. Programs in the sandbox can read them, so a token is safer as a secret in `network`.
+     */
+    env?: {
+        [key: string]: string;
+    } | null;
     /**
      * Which hosts the sandbox can reach, and which secrets are added to its requests. Left out, it can reach the whole Internet.
      */
@@ -49,15 +61,21 @@ export type UpdateSandbox = {
      */
     name?: string | null;
     /**
+     * Its new labels, in place of all the ones it had. `null` takes them away.
+     */
+    labels?: {
+        [key: string]: string;
+    } | null;
+    /**
      * Only while it is `paused`. Its disk can't get smaller than it was when it paused, because its files may not fit then. More than 4 vCPU or 8 GiB needs Pro or Scale.
      */
     size?: 'small' | 'medium' | 'large' | string;
     /**
-     * Pause it after this long without use, and give it no deadline. At least 60, or `0` to never pause.
+     * Pause it after this long without use. Without `timeoutSeconds` too, it has no deadline any more. At least 60, or `0` to never pause.
      */
     idleTimeoutSeconds?: number;
     /**
-     * Delete it this long from now, or from when it resumes, and don't pause it when idle. Not together with `idleTimeoutSeconds`.
+     * Delete it this long from now, or from when it resumes. Without `idleTimeoutSeconds` too, it doesn't pause when idle any more.
      */
     timeoutSeconds?: number;
     /**
@@ -153,6 +171,12 @@ export type Sandbox = {
      */
     name: string | null;
     /**
+     * The labels you gave it.
+     */
+    labels: {
+        [key: string]: string;
+    };
+    /**
      * The workspace it belongs to.
      */
     workspaceId: string | null;
@@ -177,7 +201,7 @@ export type Sandbox = {
      */
     timeoutSeconds: number | null;
     /**
-     * How long nobody uses it before it pauses. `0` if it never does, and `null` if it has a deadline.
+     * How long nobody uses it before it pauses. `0` or `null` if it never does.
      */
     idleTimeoutSeconds: number | null;
     /**
@@ -686,6 +710,14 @@ export type ListSandboxesData = {
          * Only the sandboxes that run GitHub Actions jobs (`ci`), or only the others (`none`). Left out, the list has both.
          */
         managedBy?: 'ci' | 'none';
+        /**
+         * Only the sandboxes with this status. Send it more than once for more statuses: `status=running&status=paused`.
+         */
+        status?: Array<'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopping' | 'stopped'>;
+        /**
+         * Only the sandboxes with this label, as `key=value`, URL-encoded: `label=team%3Dweb`. Send it more than once for sandboxes that have all of them.
+         */
+        label?: Array<string>;
     };
     url: '/v1/sandboxes';
 };
@@ -955,15 +987,15 @@ export type PauseSandboxResponse = PauseSandboxResponses[keyof PauseSandboxRespo
 
 export type ResumeSandboxData = {
     /**
-     * At most one of the two timeouts. Without either, it keeps what it had.
+     * Without either timeout, it keeps what it had. With only one, it loses the other.
      */
     body?: {
         /**
-         * Pause it after this long without use, and give it no deadline. At least 60, or `0` to never pause.
+         * Pause it after this long without use. At least 60, or `0` to never pause.
          */
         idleTimeoutSeconds?: number;
         /**
-         * Delete it this long from now, and don't pause it when idle.
+         * Delete it this long from now.
          */
         timeoutSeconds?: number;
         /**
@@ -1046,11 +1078,17 @@ export type ForkSandboxData = {
          */
         name?: string | null;
         /**
+         * The labels of every copy. Left out, they have the sandbox's.
+         */
+        labels?: {
+            [key: string]: string;
+        } | null;
+        /**
          * How long nobody uses a copy before it pauses. Without either timeout, the copies have the sandbox's. At least 60, or `0` to never pause.
          */
         idleTimeoutSeconds?: number;
         /**
-         * Deletes each copy this long from now, instead of pausing it. Not together with `idleTimeoutSeconds`.
+         * Deletes each copy this long from now.
          */
         timeoutSeconds?: number;
     };

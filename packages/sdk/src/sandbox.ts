@@ -51,10 +51,11 @@ export interface SnapshotOptions extends RequestOptions {
 export interface ResumeOptions extends RequestOptions {
   /**
    * How long nobody uses it before it pauses, from 60 to 86400, or 0 to
-   * never pause. Without this and `timeoutSeconds`, it keeps what it had.
+   * never pause. Without this and `timeoutSeconds`, it keeps what it had. With
+   * only one of them, the other ends.
    */
   idleTimeoutSeconds?: number
-  /** Deletes it this long from now instead, from 1 to 86400. */
+  /** Deletes it this long from now, from 1 to 86400. */
   timeoutSeconds?: number
   /** Starts it with its files only, even if its processes could go on. */
   restart?: boolean
@@ -68,11 +69,13 @@ export interface ForkOptions extends RequestOptions {
   /**
    * How long nobody uses a copy before it pauses, from 60 to 86400, or 0
    * to never pause. Without this and `timeoutSeconds`, the copies have what the
-   * sandbox has.
+   * sandbox has. With only one of them, they have only that one.
    */
   idleTimeoutSeconds?: number
-  /** Deletes each copy this long from now instead, from 1 to 86400. */
+  /** Deletes each copy this long from now, from 1 to 86400. */
   timeoutSeconds?: number
+  /** The labels of every copy. Default: the sandbox's. */
+  labels?: Record<string, string>
 }
 
 const POLL_MS = 1000
@@ -206,8 +209,9 @@ export class SandboxRef {
   }
 
   /**
-   * Connects to the sandbox's interactive shell. Works in Node.js, Bun and
-   * Deno, whose WebSocket can send the API key.
+   * Connects to the sandbox's interactive shell, or to a shell of its own with
+   * `new: true`. Works in Node.js, Bun and Deno, whose WebSocket can send the API
+   * key.
    */
   openTerminal(options: TerminalOptions = {}): Promise<Terminal> {
     return openTerminal(this.#http, this.id, options)

@@ -8,6 +8,7 @@ import type {
   SandboxImage,
   SandboxInfo,
   SandboxSize,
+  SandboxStatus,
   SandboxUser,
   SnapshotInfo,
   Usage,
@@ -43,12 +44,20 @@ export interface CreateSandboxOptions extends RequestOptions {
    */
   idleTimeoutSeconds?: number
   /**
-   * Deletes it after this long instead, from 1 to 86400. Not together with
-   * `idleTimeoutSeconds`.
+   * Deletes it after this long, from 1 to 86400. It doesn't pause before that,
+   * unless you also set `idleTimeoutSeconds`.
    */
   timeoutSeconds?: number
   /** For telling sandboxes apart. It doesn't have to be unique. */
   name?: string
+  /** Your own names and values, at most 50. `list()` can filter by them. */
+  labels?: Record<string, string>
+  /**
+   * Environment variables of everything that runs in it. Programs in it can
+   * read them, so a token for a host is safer in `network.secrets`. The API
+   * never returns them. Forks have them, snapshots don't.
+   */
+  env?: Record<string, string>
   /**
    * Which hosts it can reach, and which secrets are added to its requests on
    * their way out. Left out, it can reach the whole Internet.
@@ -61,7 +70,14 @@ export interface PageOptions extends RequestOptions {
   page?: number
 }
 
-export interface SandboxOrder extends RequestOptions {
+export interface SandboxFilter {
+  /** Only the ones with one of these. */
+  status?: SandboxStatus | SandboxStatus[]
+  /** Only the ones that have all of these. */
+  labels?: Record<string, string>
+}
+
+export interface SandboxOrder extends SandboxFilter, RequestOptions {
   /** `ends`: when it stopped or will be deleted. Default: `created`. */
   sort?: "created" | "ends" | "status" | "size"
   /** Default: `desc`. */
@@ -147,17 +163,26 @@ export class Sandboxes {
 
   /** One page, the newest first unless you choose otherwise. */
   async list(options: PageOptions & SandboxOrder = {}): Promise<SandboxPage> {
-    const { signal, page, sort, order } = options
+    const { signal, page, sort, order, status, labels = {} } = options
+    const label = Object.entries(labels).map(
+      ([key, value]) => `${key}=${value}`
+    )
     const { sandboxes, ...rest } = await this.#http.json<
       Omit<SandboxPage, "sandboxes"> & { sandboxes: SandboxInfo[] }
-    >("GET", "/sandboxes", { signal, query: { page, sort, order } })
+    >("GET", "/sandboxes", {
+      signal,
+      query: { page, sort, order, status, label },
+    })
     return {
       ...rest,
       sandboxes: sandboxes.map((info) => new Sandbox(this.#http, info)),
     }
   }
 
-  /** Every sandbox, stopped ones included, page by page as you go. */
+  /**
+   * Every sandbox, page by page as you go. Stopped ones are included unless
+   * `status` leaves them out.
+   */
   all(options: SandboxOrder = {}): AsyncGenerator<Sandbox> {
     return everyPage(async (page) => {
       const { sandboxes, pageSize } = await this.list({ ...options, page })

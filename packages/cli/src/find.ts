@@ -9,9 +9,12 @@ import { CliError } from "./errors.ts"
 export const SANDBOX = "its name or ID, or how the ID starts (sbx_7f3a)"
 
 /** The sandboxes that haven't stopped. The API sorts those last. */
-export async function liveSandboxes(crablet: Crablet): Promise<SandboxInfo[]> {
+export async function liveSandboxes(
+  crablet: Crablet,
+  labels?: Record<string, string>
+): Promise<SandboxInfo[]> {
   const found: SandboxInfo[] = []
-  const sorted = crablet.sandboxes.all({ sort: "status", order: "asc" })
+  const sorted = crablet.sandboxes.all({ sort: "status", order: "asc", labels })
   for await (const { info } of sorted) {
     if (info.status === "stopped") break
     found.push(info)

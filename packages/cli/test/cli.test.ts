@@ -287,7 +287,7 @@ describe("run", () => {
     const results = await Promise.all(
       [
         ["--timeout", "soon", "ls"],
-        ["--timeout", "5m", "--idle-timeout", "5m", "ls"],
+        ["--label", "web", "ls"],
         ["--size", "huge", "ls"],
         ["--upload", "nowhere", "ls"],
         ["-e", "NOT_SET", "ls"],
@@ -1493,6 +1493,33 @@ test("create prints the ID alone, and sends no timeout of its own", async () => 
   expect(stdout).toBe(`${api.sandboxes[0]!.id}\n`)
   expect(stderr).toBe("")
   expect(api.sandboxes[0]!.input).toEqual({ image: "base", size: "small" })
+})
+
+test("create takes labels, variables and both timeouts", async () => {
+  const { exitCode } = await crablet(
+    [
+      ...["create", "--label", "team=web", "--label", "run=a=b"],
+      ...["-e", "MODE=test", "-e", "MINE"],
+      ...["--timeout", "1h", "--idle-timeout", "5m"],
+    ],
+    { env: { MINE: "here" } }
+  )
+  expect(exitCode).toBe(0)
+  expect(api.sandboxes[0]!.input).toEqual({
+    image: "base",
+    size: "small",
+    labels: { team: "web", run: "a=b" },
+    env: { MODE: "test", MINE: "here" },
+    timeoutSeconds: 3600,
+    idleTimeoutSeconds: 300,
+  })
+  const { stdout } = await crablet(["get", api.sandboxes[0]!.id])
+  expect(stdout).toMatch(/^Labels: +team=web, run=a=b$/m)
+  expect(stdout).toMatch(/^Pauses: +after 5m without use$/m)
+  expect(stdout).toMatch(/^Ends: +in 1h /m)
+
+  await crablet(["list", "--label", "team=web"])
+  expect(api.requests.at(-1)).toContain("&label=team%3Dweb")
 })
 
 test("create starts several that are alike", async () => {

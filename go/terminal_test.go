@@ -121,6 +121,28 @@ func TestSaysWhyATerminalEnded(t *testing.T) {
 	}
 }
 
+func TestOpensAShellOfItsOwnAndSaysHowItEnded(t *testing.T) {
+	client, api := serve(t, nil, socket(t, func(conn *websocket.Conn) {
+		ctx := context.Background()
+		_ = conn.Write(ctx, websocket.MessageBinary, []byte("bye"))
+		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"exit","exitCode":3}`))
+		_ = conn.Close(websocket.StatusNormalClosure, "The shell exited")
+	}))
+	terminal := must[*crablet.Terminal](t)(client.Sandbox("sbx_1").OpenTerminal(t.Context(), &crablet.TerminalOptions{
+		New: true, Cwd: "/a b", Env: map[string]string{"MODE": "test"},
+	}))
+	if code := terminal.ExitCode(); code != -1 {
+		t.Errorf("got %d before the end", code)
+	}
+	if text := must[[]byte](t)(io.ReadAll(terminal)); string(text) != "bye" || terminal.ExitCode() != 3 {
+		t.Errorf("got %q and %d", text, terminal.ExitCode())
+	}
+	api.expect(t, "GET /v1/sandboxes/sbx_1/terminal?cwd=%2Fa+b&new=true")
+	if env := api.seen()[0].header.Get("X-Crablet-Env"); env != "eyJNT0RFIjoidGVzdCJ9" {
+		t.Errorf("sent %q", env)
+	}
+}
+
 func TestClosingATerminalEndsItsReader(t *testing.T) {
 	client, _ := serve(t, nil, socket(t, func(conn *websocket.Conn) { _, _, _ = conn.Read(context.Background()) }))
 	terminal := must[*crablet.Terminal](t)(client.Sandbox("sbx_1").OpenTerminal(t.Context(), nil))

@@ -36,6 +36,22 @@ export function parseEnv(
   return result
 }
 
+/** `team=web`. The value can be empty. */
+export function parseLabels(
+  entries: readonly string[]
+): Record<string, string> {
+  return Object.fromEntries(
+    entries.map((entry) => {
+      const equals = entry.indexOf("=")
+      if (equals < 1)
+        throw new CliError(
+          `"${entry}" isn't a label. Write it like --label team=web.`
+        )
+      return [entry.slice(0, equals), entry.slice(equals + 1)]
+    })
+  )
+}
+
 function variable(env: Env, name: string, option: string): string {
   const value = env[name]
   if (value === undefined)

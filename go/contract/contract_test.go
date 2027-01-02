@@ -133,8 +133,13 @@ func sample(schema object, nulls bool) any {
 	switch kind {
 	case "object":
 		made := object{}
-		for name, property := range schema["properties"].(object) {
+		properties, _ := schema["properties"].(object)
+		for name, property := range properties {
 			made[name] = sample(property.(object), nulls)
+		}
+		// Names of the customer's own, such as a label's.
+		if more, ok := schema["additionalProperties"].(object); ok {
+			made["any name"] = sample(more, nulls)
 		}
 		return made
 	case "array":
@@ -350,6 +355,7 @@ var calls = []call{
 		return about(c.Sandboxes.Create(ctx, &crablet.CreateSandboxOptions{
 			Image: crablet.ImageCI, Size: crablet.SizeLarge, User: crablet.UserRoot, Name: "Fix it",
 			IdleTimeout: minutes, Timeout: minutes,
+			Labels: map[string]string{"team": "web"}, Env: map[string]string{"CI": "1"},
 			Network: &crablet.Network{
 				AllowedHosts: []string{"api.test"},
 				Secrets:      []crablet.Secret{{Host: "api.test", Header: "Authorization", Value: "x", Env: "API_KEY"}},
@@ -366,6 +372,7 @@ var calls = []call{
 	{"list", "running", func(ctx context.Context, c *crablet.Client) (any, error) {
 		page, err := c.Sandboxes.List(ctx, &crablet.ListSandboxesOptions{
 			Page: 2, Sort: crablet.SortEnds, Order: crablet.OrderAscending,
+			Status: []crablet.Status{crablet.StatusRunning, crablet.StatusPaused}, Labels: map[string]string{"team": "web"},
 		})
 		if err != nil {
 			return nil, err
@@ -388,7 +395,9 @@ var calls = []call{
 		return about(s, s.Delete(ctx))
 	}},
 	{"fork", "running", func(ctx context.Context, c *crablet.Client) (any, error) {
-		made, err := c.Sandbox("sbx_1").Fork(ctx, &crablet.ForkOptions{Count: 3, Name: "Try", IdleTimeout: minutes, Timeout: minutes})
+		made, err := c.Sandbox("sbx_1").Fork(ctx, &crablet.ForkOptions{
+			Count: 3, Name: "Try", Labels: map[string]string{"team": "web"}, IdleTimeout: minutes, Timeout: minutes,
+		})
 		return object{"sandboxes": infos(made)}, err
 	}},
 	{"snapshot", "ready", func(ctx context.Context, c *crablet.Client) (any, error) {

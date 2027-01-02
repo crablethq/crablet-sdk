@@ -4,7 +4,7 @@ import type { Crablet, CreateSandboxOptions, SandboxSize } from "@crablethq/sdk"
 import { InvalidArgumentError, Option, type Command } from "commander"
 
 import { CliError } from "./errors.ts"
-import { parseDuration, parseSecret, type Env } from "./parse.ts"
+import { parseDuration, parseLabels, parseSecret, type Env } from "./parse.ts"
 
 export const collect = (value: string, all: string[] = []) => [...all, value]
 
@@ -24,6 +24,7 @@ export interface SandboxOptions {
   timeout?: string
   idleTimeout?: string
   name?: string
+  label?: string[]
   snapshot?: string
   allowHost?: string[]
   /** False with --no-internet. */
@@ -40,7 +41,7 @@ export function addTimeoutOptions(command: Command): Command {
     )
     .option(
       "--timeout <duration>",
-      "delete it after this long, used or not, at most 24h"
+      "delete it after this long, used or not, at most 24h. It pauses before that only with --idle-timeout too"
     )
 }
 
@@ -49,8 +50,6 @@ export function toTimeouts(options: {
   idleTimeout?: string
 }): { timeoutSeconds?: number; idleTimeoutSeconds?: number } {
   const { timeout, idleTimeout } = options
-  if (timeout && idleTimeout)
-    throw new CliError("--timeout and --idle-timeout don't go together")
   return {
     ...(timeout && { timeoutSeconds: parseDuration(timeout) }),
     ...(idleTimeout && {
@@ -77,6 +76,11 @@ export function addSandboxOptions(
       "--size <size>",
       "small, medium or large: 2, 4 or 8 vCPU with 4, 8 or 16 GiB. Or your own numbers, such as 2cpu-6g (default: small)",
       parseSize
+    )
+    .option(
+      "--label <key=value>",
+      "a label, for finding it with crablet list --label (repeatable)",
+      collect
     )
     .addOption(
       new Option(
@@ -134,6 +138,7 @@ export function toCreateOptions(
     ...(size && { size }),
     ...(user && { user }),
     ...(name && { name }),
+    ...(options.label && { labels: parseLabels(options.label) }),
     ...(snapshot && { snapshotId: snapshot }),
     ...toTimeouts(options),
     ...((allowedHosts || secrets) && { network: { allowedHosts, secrets } }),

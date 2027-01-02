@@ -73,6 +73,8 @@ done
 
 After 10 minutes without use, the sandbox pauses: it is kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it, and its programs go on where they were. Running commands and an open shell count as use, but a server that nobody visits doesn't. Change the 10 minutes with `--idle-timeout`, which can also be `never`, or have it deleted at a set time with `--timeout`.
 
+`create --env KEY=value` sets a variable for everything that runs in it, and `create --label team=web` gives it a [label](https://docs.crablet.dev/guides/sandboxes#labels) that `crablet list --label team=web` finds it by.
+
 `shell` opens an interactive shell. It keeps running when you leave with Ctrl-], and `exit` ends it.
 
 `cp` works like `cp -r`: a source goes into a folder that exists, and `folder/.` means what is in the folder. `-` is stdin or stdout. A file on your computer with a colon in its name needs a slash before it, such as `./a:b`.

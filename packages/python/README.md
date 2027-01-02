@@ -216,6 +216,8 @@ with sandbox.open_terminal(cols=120, rows=40) as terminal:
     print(terminal.closed)
 ```
 
+With `new=True`, you get a shell of its own, which ends with the connection. It takes `cwd` and `env`, and `terminal.exit_code` says how it ended.
+
 ## Errors
 
 | Class                 | When                                                                                                                           |

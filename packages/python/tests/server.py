@@ -22,9 +22,10 @@ SPEC = yaml.safe_load((Path(__file__).parents[3] / "openapi.yaml").read_text())
 KEY = "crb_test"
 
 NOW = "2026-12-28T08:00:00.000Z"
-SANDBOX = {
+SANDBOX: dict[str, Any] = {
     "id": "sbx_1",
     "name": None,
+    "labels": {},
     "workspaceId": "ws_1",
     "image": "base",
     "size": "small",

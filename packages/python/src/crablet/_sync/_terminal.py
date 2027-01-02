@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from base64 import b64encode
+from collections.abc import Iterator, Mapping
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote, urlencode
@@ -17,7 +18,8 @@ if TYPE_CHECKING:
 
 class Terminal:
     """A connection to the sandbox's interactive shell. Each API key has one shell
-    in it, which keeps running when you disconnect.
+    in it, which keeps running when you disconnect. One that was opened with
+    ``new=True`` has its own, which ends with it.
 
     Loop over it for what the terminal prints, as raw bytes. Keep reading: the
     shell pauses while 1 MiB waits, and the connection closes after 30 seconds of
@@ -28,6 +30,8 @@ class Terminal:
         """Use ``sandbox.open_terminal()``."""
         self._socket = socket
         self._closed_here = False
+        #: The exit code of a ``new`` shell, once ``closed`` is ``exited``.
+        self.exit_code: int | None = None
 
     def __iter__(self) -> Iterator[bytes]:
         while chunk := self.read():
@@ -38,7 +42,10 @@ class Terminal:
         from websockets.exceptions import ConnectionClosed
 
         try:
-            chunk = self._socket.recv(decode=False)
+            while isinstance(chunk := self._socket.recv(), str):
+                message = json.loads(chunk)
+                if message["type"] == "exit":
+                    self.exit_code = message["exitCode"]
             self._control({"type": "ack", "bytes": len(chunk)})
             return chunk
         except ConnectionClosed:
@@ -52,7 +59,7 @@ class Terminal:
         self._control({"type": "resize", "cols": cols, "rows": rows})
 
     def close(self) -> None:
-        """Disconnects. The shell keeps running."""
+        """Disconnects. The shell keeps running, unless it is a ``new`` one."""
         if self._socket.close_code is None:
             self._closed_here = True
         self._socket.close()
@@ -97,7 +104,15 @@ class Terminal:
         self.close()
 
 
-def open_terminal(http: Http, sandbox_id: str, cols: int, rows: int) -> Terminal:
+def open_terminal(
+    http: Http,
+    sandbox_id: str,
+    cols: int,
+    rows: int,
+    new: bool,
+    cwd: str | None,
+    env: Mapping[str, str] | None,
+) -> Terminal:
     try:
         from websockets.exceptions import WebSocketException
         from websockets.sync.client import connect
@@ -107,8 +122,16 @@ def open_terminal(http: Http, sandbox_id: str, cols: int, rows: int) -> Terminal
         ) from error
 
     path = f"/sandboxes/{quote(sandbox_id, safe='')}"
-    size = urlencode({"cols": cols, "rows": rows})
-    url, headers = http.web_socket(f"{path}/terminal?{size}")
+    query: dict[str, object] = {"cols": cols, "rows": rows}
+    if new:
+        query["new"] = "true"
+    if cwd is not None:
+        query["cwd"] = cwd
+    url, headers = http.web_socket(f"{path}/terminal?{urlencode(query)}")
+    if env is not None:
+        # In a header, because addresses end up in logs.
+        encoded = b64encode(json.dumps(dict(env)).encode()).decode()
+        headers = {**headers, "X-Crablet-Env": encoded}
     try:
         # Entered by hand, as it stays open for longer than this function runs.
         opening = connect(url, additional_headers=headers, max_size=None)
@@ -122,4 +145,5 @@ def open_terminal(http: Http, sandbox_id: str, cols: int, rows: int) -> Terminal
             ) from error
         if sandbox.status != "running":
             raise CrabletError(f"Sandbox {sandbox_id} is {sandbox.status}") from error
-        raise ConnectionError(f"The terminal didn't open: {error}") from error
+        hint = f". Check that {cwd} is a folder in the sandbox" if cwd else ""
+        raise ConnectionError(f"The terminal didn't open: {error}{hint}") from error

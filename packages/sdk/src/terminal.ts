@@ -13,6 +13,15 @@ export interface TerminalOptions extends RequestOptions {
    * in. Without it, the output draws a whole screen.
    */
   row?: number
+  /**
+   * Opens a shell of its own, which ends when the connection does, instead of
+   * the one that keeps running. Its exit code comes in `closed`.
+   */
+  new?: boolean
+  /** Where a `new` shell starts: an absolute path. Default: `/workspace`. */
+  cwd?: string
+  /** Environment variables of a `new` shell, at most about 24 KB. */
+  env?: Record<string, string>
 }
 
 export interface TerminalClosed {
@@ -21,10 +30,12 @@ export interface TerminalClosed {
   /**
    * - `exited`: the shell ended. Opening the terminal again starts a new one.
    * - `sandbox_stopped`: the sandbox stopped or was paused.
-   * - `closed`: you closed it. The shell keeps running.
+   * - `closed`: you closed it. The shell keeps running, unless it is a `new` one.
    * - `disconnected`: the connection broke. Open it again to carry on.
    */
   reason: "exited" | "sandbox_stopped" | "closed" | "disconnected"
+  /** Of a `new` shell that ended. */
+  exitCode?: number
 }
 
 const PING_MS = 30_000
@@ -34,7 +45,8 @@ const OPEN = 1
 
 /**
  * A connection to the sandbox's interactive shell. Each API key has one
- * shell in it, which keeps running when you disconnect.
+ * shell in it, which keeps running when you disconnect. One that was opened with
+ * `new: true` has its own, which ends with it.
  */
 export class Terminal {
   /**
@@ -54,8 +66,14 @@ export class Terminal {
     const waiting: Uint8Array[] = []
     let wake = () => {}
     let ended = false
+    let exitCode: number | undefined
 
     socket.addEventListener("message", ({ data }: MessageEvent) => {
+      if (typeof data === "string") {
+        const message = JSON.parse(data) as { type: string; exitCode?: number }
+        if (message.type === "exit") exitCode = message.exitCode
+        return
+      }
       waiting.push(new Uint8Array(data as ArrayBuffer))
       wake()
     })
@@ -74,6 +92,7 @@ export class Terminal {
               : code === 1001
                 ? "sandbox_stopped"
                 : "disconnected",
+          ...(exitCode !== undefined && { exitCode }),
         })
       }
       socket.addEventListener("close", ({ code }: CloseEvent) => end(code))
@@ -107,7 +126,7 @@ export class Terminal {
     this.#control({ type: "resize", cols, rows })
   }
 
-  /** Disconnects. The shell keeps running. */
+  /** Disconnects. The shell keeps running, unless it is a `new` one. */
   close(): void {
     this.#closing = true
     this.#socket.close()
@@ -124,19 +143,26 @@ export class Terminal {
   }
 }
 
+/** In a header, because addresses end up in logs. */
+function envHeader(env: Record<string, string>): Record<string, string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(env))
+  const text = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")
+  return { "X-Crablet-Env": btoa(text) }
+}
+
 export async function openTerminal(
   http: Http,
   sandboxId: string,
   options: TerminalOptions
 ): Promise<Terminal> {
-  const { cols, rows, row, signal } = options
+  const { cols, rows, row, cwd, env, signal } = options
   signal?.throwIfAborted()
   const path = `/sandboxes/${encodeURIComponent(sandboxId)}`
-  const socket = http.openWebSocket(`${path}/terminal`, {
-    cols,
-    rows,
-    row,
-  })
+  const socket = http.openWebSocket(
+    `${path}/terminal`,
+    { cols, rows, row, new: options.new ? "true" : undefined, cwd },
+    env && envHeader(env)
+  )
   // Made now, so no output is missed.
   const terminal = new Terminal(socket)
 
@@ -160,5 +186,9 @@ export async function openTerminal(
     )
   if (sandbox.status !== "running")
     throw new CrabletError(`Sandbox ${sandboxId} is ${sandbox.status}`)
-  throw new ConnectionError("The terminal didn't open")
+  throw new ConnectionError(
+    cwd
+      ? `The terminal didn't open. Check that ${cwd} is a folder in the sandbox`
+      : "The terminal didn't open"
+  )
 }

@@ -14,6 +14,7 @@ from .._types import (
     SandboxImage,
     SandboxInfo,
     SandboxSize,
+    SandboxStatus,
     SandboxUser,
     Secret,
     SnapshotInfo,
@@ -55,6 +56,8 @@ class Sandboxes:
         idle_timeout_seconds: int | None = None,
         timeout_seconds: int | None = None,
         name: str | None = None,
+        labels: Mapping[str, str] | None = None,
+        env: Mapping[str, str] | None = None,
         allowed_hosts: Sequence[str] | None = None,
         secrets: Sequence[Secret] = (),
     ) -> Sandbox:
@@ -75,9 +78,14 @@ class Sandboxes:
         :param idle_timeout_seconds: How long nobody uses it before it pauses, from
             60 to 86400, or 0 to never pause. Using it again resumes it. Default:
             600. Not for the ``ci`` image.
-        :param timeout_seconds: Deletes it after this long instead, from 1 to 86400.
-            Not together with ``idle_timeout_seconds``.
+        :param timeout_seconds: Deletes it after this long, from 1 to 86400. It
+            doesn't pause before that, unless you also set ``idle_timeout_seconds``.
         :param name: For telling sandboxes apart. It doesn't have to be unique.
+        :param labels: Your own names and values, at most 50. ``list()`` can filter
+            by them.
+        :param env: Environment variables of everything that runs in it. Programs in
+            it can read them, so a token for a host is safer in ``secrets``. The API
+            never returns them. Forks have them, snapshots don't.
         :param allowed_hosts: The only hosts it can reach, besides the ones with a
             secret. Default: the whole Internet.
         :param secrets: Headers to add to its HTTPS requests on their way out.
@@ -103,6 +111,8 @@ class Sandboxes:
                 "idleTimeoutSeconds": idle_timeout_seconds,
                 "timeoutSeconds": timeout_seconds,
                 "name": name,
+                "labels": labels,
+                "env": env,
                 "network": network,
             },
         )
@@ -119,10 +129,24 @@ class Sandboxes:
         page: int = 1,
         sort: Literal["created", "ends", "status", "size"] = "created",
         order: Literal["asc", "desc"] = "desc",
+        status: Sequence[SandboxStatus] | None = None,
+        labels: Mapping[str, str] | None = None,
     ) -> SandboxPage:
-        """One page of 25, the newest first unless you choose otherwise."""
+        """One page of 25, the newest first unless you choose otherwise.
+
+        :param status: Only the ones with one of these, such as ``["running"]``.
+        :param labels: Only the ones that have all of these.
+        """
         answer = self._http.json(
-            "GET", "/sandboxes", query={"page": page, "sort": sort, "order": order}
+            "GET",
+            "/sandboxes",
+            query={
+                "page": page,
+                "sort": sort,
+                "order": order,
+                "status": None if status is None else list(status),
+                "label": [f"{key}={value}" for key, value in (labels or {}).items()],
+            },
         )
         return SandboxPage(
             sandboxes=[
@@ -139,13 +163,16 @@ class Sandboxes:
         *,
         sort: Literal["created", "ends", "status", "size"] = "created",
         order: Literal["asc", "desc"] = "desc",
+        status: Sequence[SandboxStatus] | None = None,
+        labels: Mapping[str, str] | None = None,
     ) -> Iterator[Sandbox]:
-        """Every sandbox, stopped ones included, page by page as you go."""
+        """Every sandbox, page by page as you go. Stopped ones are included unless
+        ``status`` leaves them out."""
         # New ones can move a sandbox to the next page.
         seen: builtins.set[str] = set()
         page = 1
         while True:
-            answer = self.list(page=page, sort=sort, order=order)
+            answer = self.list(page=page, sort=sort, order=order, status=status, labels=labels)
             for sandbox in answer.sandboxes:
                 if sandbox.id not in seen:
                     seen.add(sandbox.id)

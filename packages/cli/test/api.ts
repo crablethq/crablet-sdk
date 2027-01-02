@@ -213,10 +213,10 @@ export class FakeApi {
       status,
       stopReason,
       createdAt,
+      labels: input.labels ?? {},
       timeoutSeconds: input.timeoutSeconds ?? null,
-      idleTimeoutSeconds: input.timeoutSeconds
-        ? null
-        : (input.idleTimeoutSeconds ?? 600),
+      idleTimeoutSeconds:
+        input.idleTimeoutSeconds ?? (input.timeoutSeconds ? null : 600),
       expiresAt: input.timeoutSeconds
         ? new Date(Date.now() + Number(input.timeoutSeconds) * 1000)
         : null,

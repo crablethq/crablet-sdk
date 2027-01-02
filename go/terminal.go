@@ -2,9 +2,11 @@ package crablet
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -27,10 +29,18 @@ type TerminalOptions struct {
 	// output then goes on from there, as with ssh, and all of it is there to scroll
 	// in. Without it, the output draws a whole screen.
 	Row int
+	// New opens a shell of its own, which ends when the connection does, instead of
+	// the one that keeps running.
+	New bool
+	// Cwd is where a New shell starts: an absolute path. Default: /workspace.
+	Cwd string
+	// Env are environment variables of a New shell, at most about 24 KB.
+	Env map[string]string
 }
 
 // Terminal is a connection to a sandbox's interactive shell. Each API key has one
-// shell in it, which keeps running when you disconnect.
+// shell in it, which keeps running when you disconnect. One that was opened with
+// New has its own, which ends with it.
 //
 // It is an [io.ReadWriteCloser]. One goroutine can read while others write.
 type Terminal struct {
@@ -42,6 +52,8 @@ type Terminal struct {
 	// Of the reading goroutine: the rest of a message, and why there are no more.
 	message io.Reader
 	err     error
+	// -1 until it is known.
+	exitCode atomic.Int64
 }
 
 // OpenTerminal connects to the sandbox's interactive shell. ctx only bounds the
@@ -54,11 +66,27 @@ func (s *Sandbox) OpenTerminal(ctx context.Context, opts *TerminalOptions) (*Ter
 			query.Set(name, strconv.Itoa(number))
 		}
 	}
-	socket, err := s.api.dial(ctx, s.path+"/terminal", query)
+	if o.New {
+		query.Set("new", "true")
+	}
+	if o.Cwd != "" {
+		query.Set("cwd", o.Cwd)
+	}
+	header := http.Header{}
+	if len(o.Env) > 0 {
+		env, err := json.Marshal(o.Env)
+		if err != nil {
+			return nil, err
+		}
+		// In a header, because addresses end up in logs.
+		header.Set("X-Crablet-Env", base64.StdEncoding.EncodeToString(env))
+	}
+	socket, err := s.api.dial(ctx, s.path+"/terminal", query, header)
 	if err != nil {
 		return nil, err
 	}
 	t := &Terminal{socket: socket}
+	t.exitCode.Store(-1)
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	go t.ping()
 	return t, nil
@@ -99,7 +127,7 @@ func (t *Terminal) Read(p []byte) (int, error) {
 			}
 			if kind != websocket.MessageBinary {
 				// Not output. An error in it comes again from the next Reader.
-				_, _ = io.Copy(io.Discard, message)
+				t.notice(message)
 				continue
 			}
 			t.message = message
@@ -118,6 +146,21 @@ func (t *Terminal) Read(p []byte) (int, error) {
 	}
 	return 0, t.err
 }
+
+func (t *Terminal) notice(message io.Reader) {
+	var notice struct {
+		Type     string `json:"type"`
+		ExitCode *int64 `json:"exitCode"`
+	}
+	data, err := io.ReadAll(message)
+	if err == nil && json.Unmarshal(data, &notice) == nil && notice.Type == "exit" && notice.ExitCode != nil {
+		t.exitCode.Store(*notice.ExitCode)
+	}
+}
+
+// ExitCode is the exit code of a shell that was opened with New, once Read gave
+// [io.EOF]. Until then, and for the shell that keeps running, it is -1.
+func (t *Terminal) ExitCode() int { return int(t.exitCode.Load()) }
 
 func (t *Terminal) end(err error) {
 	t.cancel()
@@ -149,7 +192,7 @@ func (t *Terminal) Resize(cols, rows int) error {
 	return t.control(map[string]any{"type": "resize", "cols": cols, "rows": rows})
 }
 
-// Close disconnects. The shell keeps running.
+// Close disconnects. The shell keeps running, unless it was opened with New.
 func (t *Terminal) Close() error {
 	if t.closing.Swap(true) {
 		return nil
@@ -201,7 +244,7 @@ func (s *Sandbox) ConnectSSH(ctx context.Context, publicKey string, opts *SSHOpt
 	if value(opts).Background {
 		query.Set("background", "true")
 	}
-	socket, err := s.api.dial(ctx, s.path+"/ssh", query)
+	socket, err := s.api.dial(ctx, s.path+"/ssh", query, nil)
 	if err != nil {
 		return nil, err
 	}

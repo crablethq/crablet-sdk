@@ -18,12 +18,15 @@ import {
   note,
   print,
   printJson,
+  span,
   table,
   warn,
 } from "../output.ts"
+import { parseEnv, parseLabels } from "../parse.ts"
 import {
   addSandboxOptions,
   addTimeoutOptions,
+  collect,
   SANDBOX_HELP,
   toCreateOptions,
   toTimeouts,
@@ -46,9 +49,14 @@ function parseCount(count = "1"): number {
   return Number(count)
 }
 
-async function create(options: SandboxOptions & { count?: string } & Json) {
+async function create(
+  options: SandboxOptions & { count?: string; env?: string[] } & Json
+) {
   const count = parseCount(options.count)
-  const input = toCreateOptions(options, process.env)
+  const input = {
+    ...toCreateOptions(options, process.env),
+    ...(options.env && { env: parseEnv(options.env, process.env) }),
+  }
   const crablet = await client()
   const start = await withSnapshot(crablet, input)
   note(count > 1 ? `Starting ${count} sandboxes…` : "Starting a sandbox…")
@@ -96,12 +104,16 @@ async function startAll(
   throw errors[0]
 }
 
-async function list(options: { all?: boolean } & Json) {
+async function list(options: { all?: boolean; label?: string[] } & Json) {
+  const labels = options.label && parseLabels(options.label)
   const crablet = await client()
   const found = options.all
-    ? (await Array.fromAsync(crablet.sandboxes.all())).map(({ info }) => info)
-    : await liveSandboxes(crablet)
+    ? (await Array.fromAsync(crablet.sandboxes.all({ labels }))).map(
+        ({ info }) => info
+      )
+    : await liveSandboxes(crablet, labels)
   if (options.json) return printJson(found)
+  if (!found.length && labels) return warn("No sandbox has these labels.")
   if (!found.length)
     return warn(
       options.all
@@ -137,6 +149,10 @@ async function get(id: string, { json }: Json) {
     details({
       ID: info.id,
       Name: info.name,
+      Labels:
+        Object.entries(info.labels ?? {})
+          .map(([key, value]) => `${key}=${value}`)
+          .join(", ") || null,
       Status: info.status + (info.stopReason ? ` (${info.stopReason})` : ""),
       Image: info.image,
       Size: info.size,
@@ -146,7 +162,15 @@ async function get(id: string, { json }: Json) {
       ...(info.stoppedAt
         ? { Ended: `${fromNow(info.stoppedAt)} (${info.stoppedAt})` }
         : info.expiresAt
-          ? { Ends: `${fromNow(info.expiresAt)} (${info.expiresAt})` }
+          ? {
+              // Once it is paused, only the end is left.
+              ...(info.idleTimeoutSeconds &&
+                info.timeoutSeconds &&
+                info.status !== "paused" && {
+                  Pauses: `after ${span(info.idleTimeoutSeconds * 1000)} without use`,
+                }),
+              Ends: `${fromNow(info.expiresAt)} (${info.expiresAt})`,
+            }
           : { Pauses: ending(info).replace(/ pauses when idle|pauses /, "") }),
       Kept:
         info.kept && (info.kept === "memory" ? "files and memory" : "files"),
@@ -257,9 +281,14 @@ export function addSandboxCommands(program: Command) {
       .command("create")
       .summary("Start a sandbox or several, and print their IDs")
       .description(
-        "Start a sandbox, and print its ID when it runs.\n\nAfter 10 minutes without use it pauses, and the next command resumes it. Running commands and an open shell count as use, but a server that nobody visits doesn't. With --timeout, it is deleted at that time instead. The ci image always has a timeout, 10m by default.\n\nWith --count, it starts several that are alike, and prints an ID on each line. If one of them can't start, none stays."
+        "Start a sandbox, and print its ID when it runs.\n\nAfter 10 minutes without use it pauses, and the next command resumes it. Running commands and an open shell count as use, but a server that nobody visits doesn't. With --timeout, it runs until it is deleted at that time, and pauses before only with --idle-timeout too. The ci image always has a timeout, 10m by default.\n\nWith --count, it starts several that are alike, and prints an ID on each line. If one of them can't start, none stays."
       )
       .option(...COUNT)
+      .option(
+        "-e, --env <KEY=value>",
+        "an environment variable of everything that runs in it, or pass on yours with just KEY (repeatable)",
+        collect
+      )
   )
     .option("--json", "print JSON")
     .addHelpText("after", SANDBOX_HELP)
@@ -278,6 +307,11 @@ Examples:
     .alias("ls")
     .description("List the sandboxes that haven't stopped")
     .option("-a, --all", "also the ones that stopped")
+    .option(
+      "--label <key=value>",
+      "only the ones with this label (repeatable)",
+      collect
+    )
     .option("--json", "print JSON")
     .action(list)
   program

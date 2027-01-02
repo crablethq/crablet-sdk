@@ -143,10 +143,12 @@ func (a *api) json(ctx context.Context, method, path string, r request, answer a
 }
 
 // dial opens a WebSocket. ctx only bounds the opening.
-func (a *api) dial(ctx context.Context, path string, query url.Values) (*websocket.Conn, error) {
+func (a *api) dial(ctx context.Context, path string, query url.Values, extra http.Header) (*websocket.Conn, error) {
+	header := a.header()
+	maps.Copy(header, extra)
 	socket, response, err := websocket.Dial(ctx, a.url(path, query), &websocket.DialOptions{
 		HTTPClient: a.client,
-		HTTPHeader: a.header(),
+		HTTPHeader: header,
 	})
 	if err == nil {
 		// A message can be as long as the server likes.

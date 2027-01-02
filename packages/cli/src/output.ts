@@ -88,7 +88,13 @@ export function ending(info: {
   expiresAt: string | null
   idleTimeoutSeconds: number | null
 }): string {
-  if (info.expiresAt) return `is deleted ${fromNow(info.expiresAt)}`
+  if (info.expiresAt) {
+    const idle = info.idleTimeoutSeconds
+    const pause = idle
+      ? `pauses after ${span(idle * 1000)} without use and `
+      : ""
+    return `${pause}is deleted ${fromNow(info.expiresAt)}`
+  }
   if (info.idleTimeoutSeconds === 0) return "never pauses when idle"
   return info.idleTimeoutSeconds
     ? `pauses after ${span(info.idleTimeoutSeconds * 1000)} without use`

@@ -110,6 +110,29 @@ paths:
             enum:
               - ci
               - none
+        - name: status
+          in: query
+          description: "Only the sandboxes with this status. Send it more than once for more statuses: `status=running&status=paused`."
+          schema:
+            type: array
+            items:
+              type: string
+              enum:
+                - creating
+                - running
+                - pausing
+                - paused
+                - resuming
+                - stopping
+                - stopped
+        - name: label
+          in: query
+          description: "Only the sandboxes with this label, as `key=value`, URL-encoded: `label=team%3Dweb`. Send it more than once for sandboxes that have all of them."
+          schema:
+            type: array
+            maxItems: 50
+            items:
+              type: string
       responses:
         "200":
           description: One page of sandboxes.
@@ -146,7 +169,7 @@ paths:
       tags:
         - Sandboxes
       summary: Change a sandbox
-      description: "Changes what you send and keeps the rest. A new name or timeout, and other `allowedHosts` in place of the ones it has, take effect at once. A new size, and any other change of the network rules, need a paused sandbox: pause it, change it and resume it. Its files stay. Its processes end when it resumes with another size. If one part can't change, nothing does."
+      description: "Changes what you send and keeps the rest. A new name, labels or timeout, and other `allowedHosts` in place of the ones it has, take effect at once. A new size, and any other change of the network rules, need a paused sandbox: pause it, change it and resume it. Its files stay. Its processes end when it resumes with another size. If one part can't change, nothing does."
       requestBody:
         required: true
         content:
@@ -214,6 +237,8 @@ paths:
               example:
                 id: sbx_7f3a9c2e41b85d06a1f4e93b
                 name: Fix the login test
+                labels:
+                  team: web
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
@@ -240,6 +265,8 @@ paths:
               example:
                 id: sbx_7f3a9c2e41b85d06a1f4e93b
                 name: Fix the login test
+                labels:
+                  team: web
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
@@ -280,6 +307,8 @@ paths:
               example:
                 id: sbx_7f3a9c2e41b85d06a1f4e93b
                 name: Fix the login test
+                labels:
+                  team: web
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
@@ -306,6 +335,8 @@ paths:
               example:
                 id: sbx_7f3a9c2e41b85d06a1f4e93b
                 name: Fix the login test
+                labels:
+                  team: web
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
@@ -352,18 +383,18 @@ paths:
           application/json:
             schema:
               type: object
-              description: At most one of the two timeouts. Without either, it keeps what it had.
+              description: Without either timeout, it keeps what it had. With only one, it loses the other.
               properties:
                 idleTimeoutSeconds:
                   type: integer
                   minimum: 0
                   maximum: 86400
-                  description: Pause it after this long without use, and give it no deadline. At least 60, or `0` to never pause.
+                  description: Pause it after this long without use. At least 60, or `0` to never pause.
                 timeoutSeconds:
                   type: integer
                   minimum: 1
                   maximum: 86400
-                  description: Delete it this long from now, and don't pause it when idle.
+                  description: Delete it this long from now.
                 restart:
                   type: boolean
                   description: Start it with its files only, like a computer that was turned off, even if its processes could go on.
@@ -379,6 +410,8 @@ paths:
               example:
                 id: sbx_7f3a9c2e41b85d06a1f4e93b
                 name: Fix the login test
+                labels:
+                  team: web
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
@@ -405,6 +438,8 @@ paths:
               example:
                 id: sbx_7f3a9c2e41b85d06a1f4e93b
                 name: Fix the login test
+                labels:
+                  team: web
                 workspaceId: org_04be1d7a92c3f5806e1b2d47
                 image: base
                 size: small
@@ -456,7 +491,7 @@ paths:
       tags:
         - Sandboxes
       summary: Fork a sandbox
-      description: Starts up to 100 copies of a sandbox, all from the same moment, and answers when they are running. Each has the files, the size, the network rules and the secrets of the first, and goes on by itself. `kept` says whether its processes go on in it too (`memory`) or only the files are there (`files`). The first sandbox keeps running, but its connections end, also those of commands you wait for. A paused one stays paused. If one copy can't start, none stays.
+      description: Starts up to 100 copies of a sandbox, all from the same moment, and answers when they are running. Each has the files, the size, the environment variables, the network rules and the secrets of the first, and goes on by itself. `kept` says whether its processes go on in it too (`memory`) or only the files are there (`files`). The first sandbox keeps running, but its connections end, also those of commands you wait for. A paused one stays paused. If one copy can't start, none stays.
       requestBody:
         required: false
         content:
@@ -475,6 +510,21 @@ paths:
                     - "null"
                   maxLength: 100
                   description: The name of every copy. Left out, they have the sandbox's.
+                labels:
+                  type:
+                    - object
+                    - "null"
+                  maxProperties: 50
+                  propertyNames:
+                    minLength: 1
+                    maxLength: 100
+                    pattern: ^[^=]+$
+                  additionalProperties:
+                    type: string
+                    maxLength: 500
+                  description: The labels of every copy. Left out, they have the sandbox's.
+                  examples:
+                    - team: web
                 idleTimeoutSeconds:
                   type: integer
                   minimum: 0
@@ -484,7 +534,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 86400
-                  description: Deletes each copy this long from now, instead of pausing it. Not together with `idleTimeoutSeconds`.
+                  description: Deletes each copy this long from now.
             example:
               count: 3
               name: Try another fix
@@ -499,6 +549,8 @@ paths:
                 sandboxes:
                   - id: sbx_c4a81f0e9d27b35e6f1208ab
                     name: Fix the login test
+                    labels:
+                      team: web
                     workspaceId: org_04be1d7a92c3f5806e1b2d47
                     image: base
                     size: small
@@ -1732,13 +1784,38 @@ components:
           type: integer
           minimum: 1
           maximum: 86400
-          description: "Gives the sandbox a deadline: it is deleted this long after its creation, and doesn't pause when idle. Not together with `idleTimeoutSeconds`. The `ci` image always has one, 600 by default."
+          description: "Gives the sandbox a deadline: it is deleted this long after its creation or its last resume. It doesn't pause when idle then, unless you send `idleTimeoutSeconds` too. The `ci` image always has one, 600 by default."
         name:
           type:
             - string
             - "null"
           maxLength: 100
           description: For telling sandboxes apart. It doesn't have to be unique.
+        labels:
+          type:
+            - object
+            - "null"
+          maxProperties: 50
+          propertyNames:
+            minLength: 1
+            maxLength: 100
+            pattern: ^[^=]+$
+          additionalProperties:
+            type: string
+            maxLength: 500
+          description: For finding sandboxes again, with `label` in [List sandboxes](/api-reference/sandboxes/list-sandboxes). Keys have no `=`.
+          examples:
+            - team: web
+        env:
+          type:
+            - object
+            - "null"
+          additionalProperties:
+            type: string
+          writeOnly: true
+          description: Environment variables for every command, terminal and SSH connection, also after a pause. They are never returned. Together at most 64 KiB. A snapshot doesn't keep them. Programs in the sandbox can read them, so a token is safer as a secret in `network`.
+          examples:
+            - NODE_ENV: test
         network:
           anyOf:
             - $ref: "#/components/schemas/Network"
@@ -1754,6 +1831,21 @@ components:
             - "null"
           maxLength: 100
           description: "`null` takes its name away."
+        labels:
+          type:
+            - object
+            - "null"
+          maxProperties: 50
+          propertyNames:
+            minLength: 1
+            maxLength: 100
+            pattern: ^[^=]+$
+          additionalProperties:
+            type: string
+            maxLength: 500
+          description: Its new labels, in place of all the ones it had. `null` takes them away.
+          examples:
+            - team: web
         size:
           anyOf:
             - type: string
@@ -1770,12 +1862,12 @@ components:
           type: integer
           minimum: 0
           maximum: 86400
-          description: Pause it after this long without use, and give it no deadline. At least 60, or `0` to never pause.
+          description: Pause it after this long without use. Without `timeoutSeconds` too, it has no deadline any more. At least 60, or `0` to never pause.
         timeoutSeconds:
           type: integer
           minimum: 1
           maximum: 86400
-          description: Delete it this long from now, or from when it resumes, and don't pause it when idle. Not together with `idleTimeoutSeconds`.
+          description: Delete it this long from now, or from when it resumes. Without `idleTimeoutSeconds` too, it doesn't pause when idle any more.
         network:
           anyOf:
             - $ref: "#/components/schemas/NetworkChange"
@@ -1915,6 +2007,7 @@ components:
       required:
         - id
         - name
+        - labels
         - workspaceId
         - image
         - size
@@ -1941,6 +2034,11 @@ components:
             - string
             - "null"
           description: The name you gave it.
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+          description: The labels you gave it.
         workspaceId:
           type:
             - string
@@ -1991,7 +2089,7 @@ components:
           type:
             - integer
             - "null"
-          description: How long nobody uses it before it pauses. `0` if it never does, and `null` if it has a deadline.
+          description: How long nobody uses it before it pauses. `0` or `null` if it never does.
         createdAt:
           type: string
           format: date-time
@@ -2061,6 +2159,8 @@ components:
       example:
         id: sbx_7f3a9c2e41b85d06a1f4e93b
         name: Fix the login test
+        labels:
+          team: web
         workspaceId: org_04be1d7a92c3f5806e1b2d47
         image: base
         size: small

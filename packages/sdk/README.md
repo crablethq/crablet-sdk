@@ -184,6 +184,8 @@ for await (const bytes of terminal.output) process.stdout.write(bytes)
 console.log((await terminal.closed).reason)
 ```
 
+With `new: true`, you get a shell of its own, which ends with the connection. It takes `cwd` and `env`, and `closed` has its `exitCode`.
+
 This needs a `WebSocket` that can send headers, as in Node.js, Bun and Deno.
 
 To use `ssh` or an editor, install the [`crablet` command](https://docs.crablet.dev/guides/ssh). It is made with `sandbox.connectSsh({ publicKey })`, which gives your own SSH client a stream to talk through.

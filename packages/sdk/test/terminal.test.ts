@@ -12,12 +12,16 @@ async function shell(onConnection: (socket: WebSocket) => void) {
     for (const client of server.clients) client.terminate()
     server.close()
   })
-  const seen: { url?: string; key?: string; messages: unknown[] } = {
-    messages: [],
-  }
+  const seen: {
+    url?: string
+    key?: string
+    env?: unknown
+    messages: unknown[]
+  } = { messages: [] }
   server.on("connection", (socket, request) => {
     seen.url = request.url
     seen.key = request.headers.authorization
+    seen.env = request.headers["x-crablet-env"]
     socket.on("message", (data, isBinary) =>
       seen.messages.push(
         isBinary ? { typed: String(data) } : JSON.parse(String(data))
@@ -76,6 +80,24 @@ describe("the terminal", () => {
     const terminal = await sandbox.openTerminal({ cols: 90, rows: 30, row: 7 })
     expect(seen.url).toBe("/v1/sandboxes/sbx_1/terminal?cols=90&rows=30&row=7")
     terminal.close()
+  })
+
+  it("opens a shell of its own, and says how it ended", async () => {
+    const { seen, sandbox } = await shell((s) => {
+      s.send(JSON.stringify({ type: "exit", exitCode: 3 }))
+      s.close(1000)
+    })
+    const env = { GREETING: "你好", EMPTY: "" }
+    const terminal = await sandbox.openTerminal({ new: true, cwd: "/a b", env })
+    expect(await terminal.closed).toEqual({
+      code: 1000,
+      reason: "exited",
+      exitCode: 3,
+    })
+    expect((await terminal.output.getReader().read()).done).toBe(true)
+    expect(seen.url).toBe("/v1/sandboxes/sbx_1/terminal?new=true&cwd=%2Fa+b")
+    const sent = Buffer.from(String(seen.env), "base64").toString()
+    expect(JSON.parse(sent)).toEqual(env)
   })
 
   it.each([

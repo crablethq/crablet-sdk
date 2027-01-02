@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+from base64 import b64decode
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
@@ -53,6 +54,29 @@ def test_types_resizes_and_acknowledges_what_was_read() -> None:
         {"type": "ack", "bytes": 2},
         b"ls\r",
         {"type": "resize", "cols": 120, "rows": 40},
+    ]
+
+
+def test_opens_a_shell_of_its_own_and_says_how_it_ended() -> None:
+    seen: list[object] = []
+
+    def handler(socket: ServerConnection) -> None:
+        assert socket.request
+        seen.append(socket.request.path)
+        seen.append(json.loads(b64decode(socket.request.headers["X-Crablet-Env"])))
+        socket.send(b"bye")
+        socket.send(json.dumps({"type": "exit", "exitCode": 3}))
+
+    with shell(handler) as url:
+        with Crablet(api_key="crb_test", base_url=url) as crablet:
+            terminal = crablet.sandbox("sbx_1").open_terminal(
+                new=True, cwd="/a b", env={"GREETING": "你好"}
+            )
+            assert [chunk for chunk in terminal] == [b"bye"]
+            assert (terminal.closed, terminal.exit_code) == ("exited", 3)
+    assert seen == [
+        "/v1/sandboxes/sbx_1/terminal?cols=80&rows=24&new=true&cwd=%2Fa+b",
+        {"GREETING": "你好"},
     ]
 
 

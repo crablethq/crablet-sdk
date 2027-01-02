@@ -23,7 +23,8 @@ export interface CrabletOptions {
 }
 
 export interface HttpRequest {
-  query?: Record<string, string | number | undefined>
+  /** A list is sent as the same name several times. */
+  query?: Record<string, string | number | string[] | undefined>
   json?: unknown
   body?: BodyInit
   headers?: Record<string, string>
@@ -93,10 +94,14 @@ export class Http {
   }
 
   /** Connects a WebSocket that gets binary messages as an ArrayBuffer. */
-  openWebSocket(path: string, query: HttpRequest["query"]): WebSocket {
+  openWebSocket(
+    path: string,
+    query: HttpRequest["query"],
+    headers?: Record<string, string>
+  ): WebSocket {
     const url = this.#url(path, query).replace(/^http/, "ws")
     const socket = new (WebSocket as unknown as HeaderWebSocket)(url, {
-      headers: { ...this.#headers },
+      headers: { ...this.#headers, ...headers },
     })
     socket.binaryType = "arraybuffer"
     return socket
@@ -105,7 +110,7 @@ export class Http {
   #url(path: string, query: HttpRequest["query"] = {}): string {
     const params = new URLSearchParams()
     for (const [name, value] of Object.entries(query))
-      if (value !== undefined) params.set(name, String(value))
+      for (const one of [value ?? []].flat()) params.append(name, String(one))
     return `${this.#baseUrl}/v1${path}${params.size ? `?${params}` : ""}`
   }
 

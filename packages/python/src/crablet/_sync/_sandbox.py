@@ -124,10 +124,25 @@ class SandboxRef:
         """A command that was started before, by its ID."""
         return Command(self._http, self.id, id)
 
-    def open_terminal(self, *, cols: int = 80, rows: int = 24) -> Terminal:
+    def open_terminal(
+        self,
+        *,
+        cols: int = 80,
+        rows: int = 24,
+        new: bool = False,
+        cwd: str | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> Terminal:
         """Connects to the sandbox's interactive shell. Needs
-        ``pip install 'crablet[terminal]'``."""
-        return open_terminal(self._http, self.id, cols, rows)
+        ``pip install 'crablet[terminal]'``.
+
+        :param new: Opens a shell of its own, which ends when the connection does,
+            instead of the one that keeps running.
+        :param cwd: Where a ``new`` shell starts: an absolute path. Default:
+            ``/workspace``.
+        :param env: Environment variables of a ``new`` shell, at most about 24 KB.
+        """
+        return open_terminal(self._http, self.id, cols, rows, new, cwd, env)
 
     def system(self) -> System:
         """What the machine is doing: CPU, memory, disk, processes and the ports
@@ -157,6 +172,7 @@ class SandboxRef:
         *,
         count: int = 1,
         name: str | None = None,
+        labels: Mapping[str, str] | None = None,
         idle_timeout_seconds: int | None = None,
         timeout_seconds: int | None = None,
     ) -> list[Sandbox]:
@@ -168,11 +184,13 @@ class SandboxRef:
 
         :param count: How many copies, from 1 to 100.
         :param name: The name of every copy. Default: the sandbox's.
+        :param labels: The labels of every copy. Default: the sandbox's.
         :param idle_timeout_seconds: How long nobody uses a copy before it pauses,
             from 60 to 86400, or 0 to never pause. Without this and
-            ``timeout_seconds``, the copies have what the sandbox has.
-        :param timeout_seconds: Deletes each copy this long from now instead, from
-            1 to 86400.
+            ``timeout_seconds``, the copies have what the sandbox has. With only
+            one of them, they have only that one.
+        :param timeout_seconds: Deletes each copy this long from now, from 1 to
+            86400.
         """
         answer = self._http.json(
             "POST",
@@ -180,6 +198,7 @@ class SandboxRef:
             json={
                 "count": count,
                 "name": name,
+                "labels": labels,
                 "idleTimeoutSeconds": idle_timeout_seconds,
                 "timeoutSeconds": timeout_seconds,
             },
@@ -205,9 +224,8 @@ class SandboxRef:
 
         :param idle_timeout_seconds: How long nobody uses it before it pauses, from
             60 to 86400, or 0 to never pause. Without this and ``timeout_seconds``,
-            it keeps what it had.
-        :param timeout_seconds: Deletes it this long from now instead, from 1 to
-            86400.
+            it keeps what it had. With only one of them, the other ends.
+        :param timeout_seconds: Deletes it this long from now, from 1 to 86400.
         :param restart: Starts it with its files only, even if its processes could
             go on.
         """

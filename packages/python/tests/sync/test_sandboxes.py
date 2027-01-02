@@ -47,6 +47,42 @@ def test_creates_and_deletes(api: Api) -> None:
     }
 
 
+def test_labels_variables_and_both_timeouts(api: Api) -> None:
+    labels = {"team_name": "web"}
+    api.expect(
+        sandbox(labels=labels),
+        answers(
+            "SandboxList",
+            {
+                "sandboxes": [{**SANDBOX, "labels": labels}],
+                "pageSize": 25,
+                "total": 1,
+                "live": 1,
+                "liveLimit": 2,
+            },
+        ),
+    )
+    with client(api) as crablet:
+        made = crablet.sandboxes.create(
+            labels=labels, env={"MODE": "test"}, timeout_seconds=900, idle_timeout_seconds=60
+        )
+        assert made.info.labels == labels
+        found = crablet.sandboxes.list(labels=labels, status=["running", "paused"])
+        assert [one.id for one in found.sandboxes] == ["sbx_1"]
+    assert api.requests[0].json == {
+        "image": "base",
+        "size": "small",
+        "idleTimeoutSeconds": 60,
+        "timeoutSeconds": 900,
+        "labels": labels,
+        "env": {"MODE": "test"},
+    }
+    assert api.seen[1] == (
+        "GET /v1/sandboxes?page=1&sort=created&order=desc"
+        "&status=running&status=paused&label=team_name%3Dweb"
+    )
+
+
 def test_a_snapshots_image_and_size_are_kept(api: Api) -> None:
     api.expect(sandbox(snapshotId="snap_1"))
     with client(api) as crablet:
