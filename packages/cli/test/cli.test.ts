@@ -1495,6 +1495,53 @@ test("create prints the ID alone, and sends no timeout of its own", async () => 
   expect(api.sandboxes[0]!.input).toEqual({ image: "base", size: "small" })
 })
 
+test("create starts several that are alike", async () => {
+  const { stdout } = await crablet(["create", "-n", "3", "--name", "web"])
+  expect(api.sandboxes.map(({ input }) => input.name)).toEqual(
+    Array(3).fill("web")
+  )
+  expect(stdout.trimEnd().split("\n").sort()).toEqual(
+    api.sandboxes.map(({ id }) => id)
+  )
+  for (const count of ["0", "101", "two", ""])
+    expect((await crablet(["create", "--count", count])).exitCode).toBe(1)
+  expect(api.sandboxes).toHaveLength(3)
+})
+
+test("create starts several at the same time", async () => {
+  api.createMs = 500
+  const begin = Date.now()
+  await crablet(["create", "--count", "20"])
+  expect(api.sandboxes).toHaveLength(20)
+  expect(Date.now() - begin).toBeLessThan(5000)
+})
+
+test("create --json is a list only with --count", async () => {
+  const create = async (...args: string[]) =>
+    JSON.parse((await crablet(["create", "--json", ...args])).stdout)
+  expect(await create()).toMatchObject({ status: "running" })
+  expect(await create("--count", "1")).toHaveLength(1)
+  expect(await create("--count", "2")).toHaveLength(2)
+})
+
+test("create leaves none of several if one can't start", async () => {
+  api.liveLimit = 2
+  api.add({ name: "before" })
+  const full = await crablet(["create", "-n", "2"])
+  expect(full.exitCode).toBe(1)
+  expect(full.stderr).toContain("1 of at most 2 sandboxes are live")
+  expect(statuses()).toEqual(["running"])
+
+  // Someone else starts one meanwhile.
+  api.liveLimit = 3
+  api.reportsLimit = 10
+  const { exitCode, stdout, stderr } = await crablet(["create", "-n", "4"])
+  expect(exitCode).toBe(1)
+  expect(stdout).toBe("")
+  expect(stderr.match(/sandbox_limit_reached/g)).toHaveLength(1)
+  expect(statuses()).toEqual(["running", "stopped", "stopped"])
+})
+
 test("list and get show sandboxes with and without a deadline", async () => {
   const { id } = api.add()
   api.add({ timeoutSeconds: 300 })
@@ -1520,7 +1567,7 @@ test("fork copies a sandbox, and prints the copies' IDs", async () => {
   const { stderr } = await crablet(["fork", "web"])
   expect(stderr).toContain("Only the files were copied")
   expect(api.sandboxes).toHaveLength(4)
-  for (const count of ["0", "11", "two"])
+  for (const count of ["0", "101", "two"])
     expect((await crablet(["fork", "web", "-n", count])).exitCode).toBe(1)
   expect(api.sandboxes).toHaveLength(4)
 })

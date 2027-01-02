@@ -236,7 +236,7 @@ func (s *Sandbox) Snapshot(ctx context.Context, opts *SnapshotOptions) (*Snapsho
 
 // ForkOptions are the options of [Sandbox.Fork].
 type ForkOptions struct {
-	// Count is how many copies, at most 10. Default: 1.
+	// Count is how many copies, at most 100. Default: 1.
 	Count int
 	// Name is the name of every copy. Default: the sandbox's.
 	Name string

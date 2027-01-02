@@ -90,6 +90,10 @@ export class FakeApi {
   kept: "files" | "memory" = "memory"
   /** How long creating a sandbox takes. */
   createMs = 0
+  /** How many can be live. */
+  liveLimit = 1000
+  /** What it says that is, if something else. */
+  reportsLimit: number | null = null
   readonly sandboxes: Sandbox[] = []
   /** The newest first. */
   readonly snapshots: { id: string; name: string | null; status?: string }[] =
@@ -296,6 +300,9 @@ export class FakeApi {
     if (!id) {
       if (request.method === "POST") {
         await new Promise((resolve) => setTimeout(resolve, this.createMs))
+        const live = this.sandboxes.filter(({ status }) => status === "running")
+        if (live.length >= this.liveLimit)
+          return fail(429, "sandbox_limit_reached")
         return json(201, this.#info(this.add(input())))
       }
       const page = Number(url.searchParams.get("page") ?? 1)
@@ -305,8 +312,9 @@ export class FakeApi {
           .map((sandbox) => this.#info(sandbox)),
         pageSize: 2,
         total: this.sandboxes.length,
-        live: 1,
-        liveLimit: 3,
+        live: this.sandboxes.filter(({ status }) => status === "running")
+          .length,
+        liveLimit: this.reportsLimit ?? this.liveLimit,
       })
     }
 

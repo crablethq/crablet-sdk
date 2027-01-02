@@ -167,7 +167,7 @@ class AsyncSandboxRef:
         terminals end, but you can connect again. A paused sandbox stays paused.
         If one copy can't start, none stays.
 
-        :param count: How many copies, from 1 to 10.
+        :param count: How many copies, from 1 to 100.
         :param name: The name of every copy. Default: the sandbox's.
         :param idle_timeout_seconds: How long nobody uses a copy before it pauses,
             from 60 to 86400, or 0 to never pause. Without this and

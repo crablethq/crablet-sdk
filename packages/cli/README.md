@@ -63,6 +63,14 @@ You are root in it. With `--user ubuntu`, you are the user `ubuntu`, who has `su
 
 A sandbox goes by its name, its ID or how the ID starts, such as `sbx_7f3a`. If two live sandboxes fit, the command stops and lists their IDs. In a script, use the whole ID, which `create` prints: names don't have to be unique, and a sandbox that stopped only goes by its whole ID.
 
+To start several that are alike, say how many, up to 100. They start at the same time and all have the name you give, so go on with the IDs, one on each line. If one of them can't start, for example because of [your plan's limit](https://docs.crablet.dev/guides/sandboxes#how-many-at-once), none stays.
+
+```bash
+for id in $(crablet create --count 3); do
+  crablet exec --detach $id ./try.sh
+done
+```
+
 After 10 minutes without use, the sandbox pauses: it is kept for 30 days, and nothing runs. The next `exec`, `cp` or `shell` resumes it, and its programs go on where they were. Running commands and an open shell count as use, but a server that nobody visits doesn't. Change the 10 minutes with `--idle-timeout`, which can also be `never`, or have it deleted at a set time with `--timeout`.
 
 `shell` opens an interactive shell. It keeps running when you leave with Ctrl-], and `exit` ends it.
@@ -173,7 +181,7 @@ crablet run --snapshot python python --version
 ```bash
 crablet pause web                  # stop now, go on with the next command
 crablet fork web --name try        # a copy, with what runs in it
-crablet fork web --count 3         # up to 10, all from the same moment
+crablet fork web --count 3         # up to 100, all from the same moment
 ```
 
 Both keep the memory too, so a server in the sandbox still runs afterwards, in every copy. `fork` prints the IDs of the copies.

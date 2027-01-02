@@ -180,7 +180,7 @@ result, err := sandbox.Run(ctx, "curl localhost:3000", nil) // resumes it first:
 ## Fork
 
 ```go
-copies, err := sandbox.Fork(ctx, &crablet.ForkOptions{Count: 3}) // up to 10
+copies, err := sandbox.Fork(ctx, &crablet.ForkOptions{Count: 3}) // up to 100
 for i, fork := range copies {
 	_, err = fork.Start(ctx, fmt.Sprintf("./try-fix.sh %d", i), nil)
 }

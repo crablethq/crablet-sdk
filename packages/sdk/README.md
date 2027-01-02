@@ -139,7 +139,7 @@ await sandbox.run("curl localhost:3000") // resumes it first: the server still r
 ## Fork
 
 ```ts
-const copies = await sandbox.fork({ count: 3 }) // up to 10
+const copies = await sandbox.fork({ count: 3 }) // up to 100
 await Promise.all(copies.map((copy, i) => copy.run(`./try-fix.sh ${i}`)))
 ```
 

@@ -168,7 +168,7 @@ sandbox.run("curl localhost:3000")  # resumes it first: the server still runs
 ## Fork
 
 ```python
-for i, copy in enumerate(sandbox.fork(count=3)):  # up to 10
+for i, copy in enumerate(sandbox.fork(count=3)):  # up to 100
     copy.start(f"./try-fix.sh {i}")
 ```
 

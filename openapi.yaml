@@ -456,7 +456,7 @@ paths:
       tags:
         - Sandboxes
       summary: Fork a sandbox
-      description: Starts up to 10 copies of a sandbox, all from the same moment, and answers when they are running. Each has the files, the size, the network rules and the secrets of the first, and goes on by itself. `kept` says whether its processes go on in it too (`memory`) or only the files are there (`files`). The first sandbox keeps running, but its connections end, also those of commands you wait for. A paused one stays paused. If one copy can't start, none stays.
+      description: Starts up to 100 copies of a sandbox, all from the same moment, and answers when they are running. Each has the files, the size, the network rules and the secrets of the first, and goes on by itself. `kept` says whether its processes go on in it too (`memory`) or only the files are there (`files`). The first sandbox keeps running, but its connections end, also those of commands you wait for. A paused one stays paused. If one copy can't start, none stays.
       requestBody:
         required: false
         content:
@@ -467,7 +467,7 @@ paths:
                 count:
                   type: integer
                   minimum: 1
-                  maximum: 10
+                  maximum: 100
                   description: How many copies to start, 1 by default.
                 name:
                   type:

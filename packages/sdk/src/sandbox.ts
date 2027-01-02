@@ -61,7 +61,7 @@ export interface ResumeOptions extends RequestOptions {
 }
 
 export interface ForkOptions extends RequestOptions {
-  /** How many copies, from 1 to 10. Default: 1. */
+  /** How many copies, from 1 to 100. Default: 1. */
   count?: number
   /** The name of every copy. Default: the sandbox's. */
   name?: string
